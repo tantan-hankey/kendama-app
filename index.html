@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <title>けん玉 動画比較（動作確認版）</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="videos">
+    <section class="slot" id="slotA">
+      <div class="slot-bar">
+        <label class="pick">
+          動画を選ぶ（自分）
+          <input type="file" accept="video/*" hidden>
+        </label>
+        <span class="name">未選択</span>
+      </div>
+      <div class="screen">
+        <video playsinline muted preload="auto"></video>
+        <p class="placeholder">上の動画（自分）を選んでください</p>
+      </div>
+    </section>
+
+    <section class="slot" id="slotB">
+      <div class="slot-bar">
+        <label class="pick">
+          動画を選ぶ（お手本）
+          <input type="file" accept="video/*" hidden>
+        </label>
+        <span class="name">未選択</span>
+      </div>
+      <div class="screen">
+        <video playsinline muted preload="auto"></video>
+        <p class="placeholder">下の動画（お手本）を選んでください</p>
+      </div>
+    </section>
+  </main>
+
+  <footer id="controls">
+    <div id="debug" class="debug">
+      <span>ズレ <b id="dbgDrift">—</b></span>
+      <span>最大 <b id="dbgMax">—</b></span>
+      <span>強制補正 <b id="dbgJumps">0</b>回</span>
+      <span>位置 上/下 <b id="dbgTimes">—</b></span>
+      <span>取りこぼしコマ 上/下 <b id="dbgDropped">—</b></span>
+    </div>
+    <div class="row">
+      <button id="btnSpeedDown" class="btn" aria-label="速度を下げる">−</button>
+      <div id="speedLabel" class="speed">0.5倍</div>
+      <button id="btnSpeedUp" class="btn" aria-label="速度を上げる">＋</button>
+    </div>
+    <div class="row">
+      <button id="btnRewind" class="btn">⏮ 最初へ</button>
+      <button id="btnPlay" class="btn btn-play" disabled>▶ 再生</button>
+      <div class="col">
+        <button id="btnDebug" class="btn btn-small">ズレ表示 ON</button>
+        <button id="btnSync" class="btn btn-small">ズレ補正 ON</button>
+      </div>
+    </div>
+    <p id="message" class="message"></p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
