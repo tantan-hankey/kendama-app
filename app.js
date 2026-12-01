@@ -8,7 +8,10 @@
  * ===================================================================== */
 
 // ---- 調整しやすい定数 ----
-const FRAME = 1 / 60;            // 1コマの長さ（秒）
+const FRAME = 1 / 60;            // 1コマの長さ（秒）。ズレ表示の「コマ」の単位と、コマ数が調べられなかったときに使う
+const FPS_CHOICES = [24, 25, 30, 50, 60, 120, 240]; // 調べたコマ数をこの中の一番近い値にそろえる
+const DETECT_FRAMES = 8;         // コマ数を調べるときに数えるコマの数
+const DETECT_MAX_MS = 1500;      // コマ数を調べる最大時間
 const SPEED_MIN = 1;             // 速度は「0.1倍」単位の整数で持つ（1 = 0.1倍）
 const SPEED_MAX = 10;            // 10 = 1.0倍
 const SPEED_DEFAULT = 5;         // 0.5倍
@@ -73,6 +76,9 @@ function makeSlot(id) {
     url: null,
     ready: false,
     start: null,        // 開始点（秒）。未設定は null
+    frame: FRAME,       // この動画の1コマの長さ（秒）。読み込み時に自動で調べる
+    fps: null,          // 調べた1秒あたりのコマ数（分からなければ null）
+    loadId: 0,          // 選び直されたときに古い調査を無視するための番号
     seekTarget: null,   // 移動中の行き先（秒）
     pendingSeek: null,  // 移動中に来た次の行き先（最後の1件だけ）
     dragging: false,    // シークバーを指で動かしている最中
@@ -129,22 +135,29 @@ function loadFile(slot) {
   if (playing) pauseBoth();
   if (slot.url) URL.revokeObjectURL(slot.url);
 
+  const loadId = ++slot.loadId;
   slot.ready = false;
   slot.start = null;
   slot.seekTarget = null;
   slot.pendingSeek = null;
+  slot.frame = FRAME;
+  slot.fps = null;
   slot.url = URL.createObjectURL(file);
   slot.nameEl.textContent = file.name;
   slot.root.classList.remove('loaded');
   slot.video.src = slot.url;
-  slot.video.playbackRate = speed / 10;
   showMessage('');
   updatePrepUI(slot);
   updateButtons();
 
-  slot.video.addEventListener('loadeddata', () => {
+  slot.video.addEventListener('loadeddata', async () => {
+    if (loadId !== slot.loadId) return;
+    slot.root.classList.add('loaded', 'detecting');
+    slot.timeEl.textContent = 'コマ数を確認中…';
+    await detectFrameRate(slot);
+    if (loadId !== slot.loadId) return; // 調べている間に別の動画が選ばれた
+    slot.root.classList.remove('detecting');
     slot.ready = true;
-    slot.root.classList.add('loaded');
     slot.video.playbackRate = speed / 10;
     resetStats();
     updatePrepUI(slot);
@@ -205,11 +218,58 @@ function intendedTime(slot) {
   return slot.seekTarget !== null ? slot.seekTarget : slot.video.currentTime;
 }
 
+// ---- コマ数（1秒あたりのコマ数）を自動で調べる ----
+// 動画を見えないようにして一瞬だけ再生し、画面に出たコマの時刻の間隔を測る。
+// 調べられなかったときは FRAME（1/60秒）を使う。
+function detectFrameRate(slot) {
+  const v = slot.video;
+  if (!HAS_RVFC) return Promise.resolve();
+  return new Promise((resolve) => {
+    const times = [];
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      v.removeEventListener('ended', finish);
+      v.pause();
+      v.currentTime = 0;
+      const deltas = [];
+      for (let i = 1; i < times.length; i++) {
+        const d = times[i] - times[i - 1];
+        if (d > 0.001) deltas.push(d);
+      }
+      if (deltas.length >= 3) {
+        deltas.sort((x, y) => x - y);
+        const median = deltas[Math.floor(deltas.length / 2)];
+        const raw = 1 / median;
+        const fps = FPS_CHOICES.reduce((best, f) => (Math.abs(f - raw) < Math.abs(best - raw) ? f : best));
+        slot.fps = fps;
+        slot.frame = 1 / fps;
+      }
+      resolve();
+    };
+    const onFrame = (_now, meta) => {
+      if (finished) return;
+      times.push(meta.mediaTime);
+      if (times.length > DETECT_FRAMES) finish();
+      else v.requestVideoFrameCallback(onFrame);
+    };
+    const timer = setTimeout(finish, DETECT_MAX_MS);
+    v.addEventListener('ended', finish);
+    v.playbackRate = 1;
+    v.requestVideoFrameCallback(onFrame);
+    const p = v.play();
+    if (p && p.catch) p.catch(finish);
+  });
+}
+
 // ---- コマ送り：次／前のコマの「真ん中」の時刻へ移動 ----
 function stepFrame(slot, dir) {
   if (!slot.ready) return;
-  const idx = Math.floor(intendedTime(slot) / FRAME + 1e-6);
-  requestSeek(slot, (idx + dir + 0.5) * FRAME);
+  const f = slot.frame;
+  const idx = Math.floor(intendedTime(slot) / f + 1e-6);
+  requestSeek(slot, (idx + dir + 0.5) * f);
 }
 
 // ---- 準備モードの表示更新 ----
@@ -224,7 +284,7 @@ function updatePrepUI(slot) {
   slot.setStartBtn.disabled = !ready;
 
   if (!ready || !Number.isFinite(d)) {
-    slot.timeEl.textContent = '—';
+    slot.timeEl.textContent = slot.root.classList.contains('detecting') ? 'コマ数を確認中…' : '—';
     slot.seekEl.value = 0;
     slot.startInfo.textContent = '開始点：未設定';
     slot.startInfo.classList.remove('set');
@@ -237,12 +297,13 @@ function updatePrepUI(slot) {
   if (!slot.dragging) slot.seekEl.value = t;
   slot.timeEl.textContent = t.toFixed(3) + '秒';
 
+  const fpsText = slot.fps ? '　（' + slot.fps + 'fps）' : '';
   if (slot.start === null) {
-    slot.startInfo.textContent = '開始点：未設定';
+    slot.startInfo.textContent = '開始点：未設定' + fpsText;
     slot.startInfo.classList.remove('set');
     slot.startMark.hidden = true;
   } else {
-    slot.startInfo.textContent = '開始点：' + slot.start.toFixed(3) + '秒';
+    slot.startInfo.textContent = '開始点：' + slot.start.toFixed(3) + '秒' + fpsText;
     slot.startInfo.classList.add('set');
     slot.startMark.hidden = false;
     // つまみの半径（約8px）ぶん内側にずらして、つまみの中心と印をそろえる
