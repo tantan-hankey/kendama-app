@@ -117,6 +117,8 @@ body.mode-compare .prep-only { display: none !important; }
   pointer-events: none;
 }
 .slot.loaded .placeholder { display: none; }
+/* コマ数を調べている間は動画を見せない（一瞬再生するため） */
+.slot.detecting video { opacity: 0; }
 
 /* ---- 準備モード：動画ごとの操作 ---- */
 .prep {
