@@ -1,8 +1,9 @@
 'use strict';
 
 /* =====================================================================
- * けん玉 動画比較アプリ － 1. 動作確認版
- * 2本の動画を選ぶ → 同時に再生・一時停止 → 速度 0.1〜1.0倍
+ * けん玉 動画比較アプリ － 2. 準備モード
+ * 準備モード：動画ごとにシークバーとコマ送りで技の始まりを探し、開始点を決める
+ * 比較モード（仮）：2本の開始点をそろえて同時に再生・一時停止・速度変更
  * 上（A）を基準（マスター）にして、下（B）のズレを一定間隔で補正する。
  * ===================================================================== */
 
@@ -16,6 +17,10 @@ const HARD_SYNC_SEC = 0.1;       // これより大きくずれたら位置を�
 const SOFT_SYNC_SEC = FRAME / 2; // これより大きくずれたら速度を微調整して追いつかせる
 const SOFT_GAIN = 0.5;           // 微調整の強さ（ズレ1秒あたりの速度補正率）
 const SOFT_MAX = 0.1;            // 微調整は元の速度の ±10% まで
+const SEEK_WAIT_MAX_MS = 2000;   // 再生前に位置移動の完了を待つ最大時間
+const SETTLE_MS = 300;           // 再生開始・位置合わせの直後は最大ズレを記録しない
+// 実際に画面に出ているコマの時刻が分かるか（Chrome の requestVideoFrameCallback）
+const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
 // ---- 画面の部品 ----
 const $ = (id) => document.getElementById(id);
@@ -25,6 +30,9 @@ const btnSpeedDown = $('btnSpeedDown');
 const btnSpeedUp = $('btnSpeedUp');
 const btnDebug = $('btnDebug');
 const btnSync = $('btnSync');
+const btnToCompare = $('btnToCompare');
+const btnToPrep = $('btnToPrep');
+const prepGuide = $('prepGuide');
 const speedLabel = $('speedLabel');
 const message = $('message');
 const debugBox = $('debug');
@@ -37,6 +45,7 @@ const dbg = {
 };
 
 // ---- 状態 ----
+let mode = 'prep';               // 'prep'（準備）または 'compare'（比較）
 let speed = SPEED_DEFAULT;
 let playing = false;
 let syncOn = true;
@@ -44,30 +53,68 @@ let debugOn = true;
 let syncTimer = null;
 let maxDrift = 0;
 let hardJumps = 0;
-let settleUntil = 0; // 再生開始・位置合わせの直後は最大ズレを記録しない（表示が追いつくまで）
-const SETTLE_MS = 300;
+let settleUntil = 0;
 
 function makeSlot(id) {
   const root = $(id);
+  const q = (sel) => root.querySelector(sel);
   const slot = {
     root,
-    video: root.querySelector('video'),
-    input: root.querySelector('input[type=file]'),
-    nameEl: root.querySelector('.name'),
+    video: q('video'),
+    input: q('input[type=file]'),
+    nameEl: q('.name'),
+    seekEl: q('.seek'),
+    timeEl: q('.time'),
+    stepBack: q('.step-back'),
+    stepFwd: q('.step-fwd'),
+    setStartBtn: q('.set-start'),
+    startInfo: q('.start-info'),
+    startMark: q('.start-mark'),
     url: null,
     ready: false,
-    shownTime: 0, // 実際に画面に出ているコマの時刻（分かる場合）
+    start: null,        // 開始点（秒）。未設定は null
+    seekTarget: null,   // 移動中の行き先（秒）
+    pendingSeek: null,  // 移動中に来た次の行き先（最後の1件だけ）
+    dragging: false,    // シークバーを指で動かしている最中
+    shownTime: 0,       // 実際に画面に出ているコマの時刻（分かる場合）
   };
+  const v = slot.video;
+
   slot.input.addEventListener('change', () => loadFile(slot));
-  slot.video.addEventListener('ended', () => { if (playing) pauseBoth(); });
-  slot.video.addEventListener('seeked', () => { slot.shownTime = slot.video.currentTime; });
-  slot.video.addEventListener('error', () => {
+  v.addEventListener('ended', () => { if (playing) pauseBoth(); });
+  v.addEventListener('seeked', () => onSeeked(slot));
+  v.addEventListener('timeupdate', () => updatePrepUI(slot));
+  v.addEventListener('error', () => {
     if (!slot.url) return;
     slot.ready = false;
     slot.root.classList.remove('loaded');
     showMessage('この動画は再生できない形式のようです。別の動画を選んでください。');
-    updatePlayButton();
+    updatePrepUI(slot);
+    updateButtons();
   });
+
+  // シークバー：なぞった位置へ移動
+  slot.seekEl.addEventListener('pointerdown', () => { slot.dragging = true; });
+  const endDrag = () => { slot.dragging = false; updatePrepUI(slot); };
+  slot.seekEl.addEventListener('pointerup', endDrag);
+  slot.seekEl.addEventListener('pointercancel', endDrag);
+  slot.seekEl.addEventListener('change', endDrag);
+  slot.seekEl.addEventListener('input', () => {
+    requestSeek(slot, parseFloat(slot.seekEl.value));
+  });
+
+  // コマ送り
+  slot.stepBack.addEventListener('click', () => stepFrame(slot, -1));
+  slot.stepFwd.addEventListener('click', () => stepFrame(slot, +1));
+
+  // 開始点を決める
+  slot.setStartBtn.addEventListener('click', () => {
+    if (!slot.ready) return;
+    slot.start = intendedTime(slot);
+    updatePrepUI(slot);
+    updateButtons();
+  });
+
   watchFrames(slot);
   return slot;
 }
@@ -83,20 +130,25 @@ function loadFile(slot) {
   if (slot.url) URL.revokeObjectURL(slot.url);
 
   slot.ready = false;
+  slot.start = null;
+  slot.seekTarget = null;
+  slot.pendingSeek = null;
   slot.url = URL.createObjectURL(file);
   slot.nameEl.textContent = file.name;
+  slot.root.classList.remove('loaded');
   slot.video.src = slot.url;
   slot.video.playbackRate = speed / 10;
   showMessage('');
-  updatePlayButton();
+  updatePrepUI(slot);
+  updateButtons();
 
   slot.video.addEventListener('loadeddata', () => {
     slot.ready = true;
     slot.root.classList.add('loaded');
     slot.video.playbackRate = speed / 10;
     resetStats();
-    updatePlayButton();
-    updateDebug();
+    updatePrepUI(slot);
+    updateButtons();
   }, { once: true });
 
   // 同じファイルを選び直しても change が起きるように空にしておく
@@ -107,40 +159,189 @@ function bothReady() {
   return A.ready && B.ready;
 }
 
-function updatePlayButton() {
-  btnPlay.disabled = !bothReady();
-  btnPlay.textContent = playing ? '❚❚ 一時停止' : '▶ 再生';
+function bothStartsSet() {
+  return bothReady() && A.start !== null && B.start !== null;
 }
 
 function showMessage(text) {
   message.textContent = text;
 }
 
-// ---- 再生・一時停止 ----
-async function playBoth() {
-  if (!bothReady()) return;
-  // どちらかが最後まで来ていたら最初から
-  if (A.video.ended || B.video.ended) seekBoth(0);
-  // 動き出す前に B を A の位置にそろえる
-  if (Math.abs(B.video.currentTime - A.video.currentTime) > FRAME / 2) {
-    B.video.currentTime = Math.min(A.video.currentTime, B.video.duration || Infinity);
+function clampTime(slot, t) {
+  const d = slot.video.duration;
+  return Math.max(0, Math.min(Number.isFinite(d) ? d : t, t));
+}
+
+// ---- 位置移動（移動中に次の要求が来たら最後の1件だけ覚えておく） ----
+function requestSeek(slot, t) {
+  if (!slot.ready) return;
+  t = clampTime(slot, t);
+  slot.seekTarget = t;
+  if (slot.video.seeking) {
+    slot.pendingSeek = t;
+  } else {
+    slot.video.currentTime = t;
   }
+  updatePrepUI(slot);
+}
+
+function onSeeked(slot) {
+  const v = slot.video;
+  slot.shownTime = v.currentTime;
+  if (slot.pendingSeek !== null) {
+    const t = slot.pendingSeek;
+    slot.pendingSeek = null;
+    if (Math.abs(t - v.currentTime) > 0.0005) {
+      v.currentTime = t;
+      return;
+    }
+  }
+  slot.seekTarget = null;
+  updatePrepUI(slot);
+}
+
+// 今いる（または移動中の行き先の）時刻
+function intendedTime(slot) {
+  return slot.seekTarget !== null ? slot.seekTarget : slot.video.currentTime;
+}
+
+// ---- コマ送り：次／前のコマの「真ん中」の時刻へ移動 ----
+function stepFrame(slot, dir) {
+  if (!slot.ready) return;
+  const idx = Math.floor(intendedTime(slot) / FRAME + 1e-6);
+  requestSeek(slot, (idx + dir + 0.5) * FRAME);
+}
+
+// ---- 準備モードの表示更新 ----
+function updatePrepUI(slot) {
+  if (mode !== 'prep') return;
+  const v = slot.video;
+  const ready = slot.ready;
+  const d = v.duration;
+  slot.seekEl.disabled = !ready;
+  slot.stepBack.disabled = !ready;
+  slot.stepFwd.disabled = !ready;
+  slot.setStartBtn.disabled = !ready;
+
+  if (!ready || !Number.isFinite(d)) {
+    slot.timeEl.textContent = '—';
+    slot.seekEl.value = 0;
+    slot.startInfo.textContent = '開始点：未設定';
+    slot.startInfo.classList.remove('set');
+    slot.startMark.hidden = true;
+    return;
+  }
+
+  const t = intendedTime(slot);
+  slot.seekEl.max = d;
+  if (!slot.dragging) slot.seekEl.value = t;
+  slot.timeEl.textContent = t.toFixed(3) + '秒';
+
+  if (slot.start === null) {
+    slot.startInfo.textContent = '開始点：未設定';
+    slot.startInfo.classList.remove('set');
+    slot.startMark.hidden = true;
+  } else {
+    slot.startInfo.textContent = '開始点：' + slot.start.toFixed(3) + '秒';
+    slot.startInfo.classList.add('set');
+    slot.startMark.hidden = false;
+    // つまみの半径（約8px）ぶん内側にずらして、つまみの中心と印をそろえる
+    slot.startMark.style.left = 'calc(8px + (100% - 16px) * ' + (slot.start / d) + ')';
+  }
+}
+
+function updateButtons() {
+  btnToCompare.disabled = !bothStartsSet();
+  if (!bothReady()) {
+    prepGuide.textContent = '2本の動画を選んでください';
+  } else if (!bothStartsSet()) {
+    prepGuide.textContent = 'それぞれ技の始まりで「ここを開始点に」を押してください';
+  } else {
+    prepGuide.textContent = '開始点が決まりました。比較へ進めます';
+  }
+  btnPlay.disabled = !bothStartsSet();
+  btnPlay.textContent = playing ? '❚❚ 一時停止' : '▶ 再生';
+}
+
+// ---- モード切り替え ----
+function setMode(m) {
+  mode = m;
+  document.body.classList.toggle('mode-prep', m === 'prep');
+  document.body.classList.toggle('mode-compare', m === 'compare');
+}
+
+btnToCompare.addEventListener('click', () => {
+  if (!bothStartsSet()) return;
+  setMode('compare');
+  seekBoth(0);
+  resetStats();
+  updateButtons();
+  updateDebug();
+});
+
+btnToPrep.addEventListener('click', () => {
+  if (playing) pauseBoth();
+  setMode('prep');
+  // 2本とも開始点の位置に表示する
+  requestSeek(A, A.start);
+  requestSeek(B, B.start);
+  updatePrepUI(A);
+  updatePrepUI(B);
+  updateButtons();
+});
+
+// ---- 比較モード：開始点からの経過時間で2本をそろえる ----
+function elapsed(slot) {
+  return slot.video.currentTime - slot.start;
+}
+
+// 開始点から e 秒の位置へ2本とも移動
+function seekBoth(e) {
+  A.video.currentTime = clampTime(A, A.start + e);
+  B.video.currentTime = clampTime(B, B.start + e);
+}
+
+function waitSeeked(v) {
+  if (!v.seeking) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); v.removeEventListener('seeked', done); resolve(); };
+    const timer = setTimeout(done, SEEK_WAIT_MAX_MS);
+    v.addEventListener('seeked', done);
+  });
+}
+
+async function playBoth() {
+  if (!bothStartsSet() || playing) return;
+  playing = true;
+  updateButtons();
+
+  // どちらかが最後まで来ていたら開始点から
+  if (A.video.ended || B.video.ended) seekBoth(0);
+  // 動き出す前に B を A と同じ経過時間にそろえる
+  const targetB = B.start + elapsed(A);
+  if (Math.abs(B.video.currentTime - targetB) > FRAME / 2) {
+    B.video.currentTime = clampTime(B, targetB);
+  }
+  // 2本とも位置移動が終わってから同時に動かす（動き出しのズレを減らす）
+  await Promise.all([waitSeeked(A.video), waitSeeked(B.video)]);
+  if (!playing) return; // 待っている間に一時停止が押された
+
   applySpeed();
   A.shownTime = A.video.currentTime;
   B.shownTime = B.video.currentTime;
   settleUntil = performance.now() + SETTLE_MS;
-  playing = true;
-  updatePlayButton();
   try {
     await Promise.all([A.video.play(), B.video.play()]);
   } catch (e) {
     playing = false;
     A.video.pause();
     B.video.pause();
-    updatePlayButton();
+    updateButtons();
     showMessage('再生を始められませんでした。もう一度「再生」を押してください。');
     return;
   }
+  if (!playing) return;
+  syncTick(); // 動き出した直後に1回すぐ補正
   startSync();
 }
 
@@ -150,13 +351,8 @@ function pauseBoth() {
   B.video.pause();
   stopSync();
   applySpeed(); // 微調整した速度を元に戻す
-  updatePlayButton();
+  updateButtons();
   updateDebug();
-}
-
-function seekBoth(t) {
-  A.video.currentTime = t;
-  B.video.currentTime = t;
 }
 
 btnPlay.addEventListener('click', () => {
@@ -165,7 +361,7 @@ btnPlay.addEventListener('click', () => {
 });
 
 btnRewind.addEventListener('click', () => {
-  if (!bothReady()) return;
+  if (!bothStartsSet()) return;
   seekBoth(0);
   resetStats();
   updateDebug();
@@ -211,10 +407,12 @@ function syncTick() {
   // 最後まで来た・位置合わせの途中なら何もしない
   if (B.video.ended || A.video.ended || B.video.seeking || A.video.seeking) return;
 
-  const drift = B.video.currentTime - A.video.currentTime; // ＋なら B が先行
+  const target = B.start + elapsed(A);
+  if (target < 0 || target > B.video.duration) return;
+  const drift = B.video.currentTime - target; // ＋なら B が先行
   if (Math.abs(drift) > HARD_SYNC_SEC) {
     // 大きくずれた：位置を直接合わせる
-    B.video.currentTime = A.video.currentTime;
+    B.video.currentTime = target;
     B.video.playbackRate = base;
     hardJumps++;
     settleUntil = performance.now() + SETTLE_MS;
@@ -238,8 +436,8 @@ btnSync.addEventListener('click', () => {
 // ---- ズレ表示 ----
 // 実際に画面に出ているコマの時刻を取る（Chrome の requestVideoFrameCallback）
 function watchFrames(slot) {
+  if (!HAS_RVFC) return;
   const v = slot.video;
-  if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) return;
   const onFrame = (_now, meta) => {
     slot.shownTime = meta.mediaTime;
     v.requestVideoFrameCallback(onFrame);
@@ -247,12 +445,10 @@ function watchFrames(slot) {
   v.requestVideoFrameCallback(onFrame);
 }
 
-function shownTime(slot) {
-  // 再生中は画面に出ているコマの時刻、止まっているときは currentTime
-  if (playing && 'requestVideoFrameCallback' in HTMLVideoElement.prototype) {
-    return slot.shownTime;
-  }
-  return slot.video.currentTime;
+// 開始点からの経過時間（再生中は画面に出ているコマ、止まっているときは currentTime で）
+function shownElapsed(slot) {
+  const t = playing && HAS_RVFC ? slot.shownTime : slot.video.currentTime;
+  return t - slot.start;
 }
 
 function resetStats() {
@@ -271,14 +467,14 @@ const DEBUG_REFRESH_MS = 100;
 let lastDebugDraw = 0;
 
 function trackMaxDrift() {
-  if (!playing || !bothReady()) return;
+  if (!playing || mode !== 'compare' || !bothStartsSet()) return;
   if (performance.now() < settleUntil || A.video.seeking || B.video.seeking) return;
-  maxDrift = Math.max(maxDrift, Math.abs(shownTime(B) - shownTime(A)));
+  maxDrift = Math.max(maxDrift, Math.abs(shownElapsed(B) - shownElapsed(A)));
 }
 
 function updateDebug() {
-  if (!debugOn) return;
-  if (!bothReady()) {
+  if (!debugOn || mode !== 'compare') return;
+  if (!bothStartsSet()) {
     dbg.drift.textContent = '—';
     dbg.drift.className = '';
     dbg.times.textContent = '—';
@@ -287,9 +483,9 @@ function updateDebug() {
     dbg.dropped.textContent = '—';
     return;
   }
-  const tA = shownTime(A);
-  const tB = shownTime(B);
-  const drift = tB - tA;
+  const eA = shownElapsed(A);
+  const eB = shownElapsed(B);
+  const drift = eB - eA;
   const absDrift = Math.abs(drift);
 
   const frames = absDrift / FRAME;
@@ -297,7 +493,7 @@ function updateDebug() {
   dbg.drift.textContent = sign + Math.round(absDrift * 1000) + 'ms（約' + frames.toFixed(1) + 'コマ）';
   // ±1コマは測り方の誤差の範囲なので緑のまま
   dbg.drift.className = frames < 1.5 ? 'ok' : frames < 3 ? 'warn' : 'bad';
-  dbg.times.textContent = tA.toFixed(3) + ' / ' + tB.toFixed(3) + '秒';
+  dbg.times.textContent = eA.toFixed(3) + ' / ' + eB.toFixed(3) + '秒';
   dbg.max.textContent = Math.round(maxDrift * 1000) + 'ms（約' + (maxDrift / FRAME).toFixed(1) + 'コマ）';
   dbg.jumps.textContent = String(hardJumps);
   dbg.dropped.textContent = droppedText(A.video) + ' ・ ' + droppedText(B.video);
@@ -322,6 +518,8 @@ btnDebug.addEventListener('click', () => {
 });
 
 // ---- 初期表示 ----
+setMode('prep');
 applySpeed();
-updatePlayButton();
-updateDebug();
+updatePrepUI(A);
+updatePrepUI(B);
+updateButtons();
