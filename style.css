@@ -235,9 +235,56 @@ body.mode-compare .prep-only { display: none !important; }
 }
 .btn-small.off { color: var(--muted); }
 
-.btn-back {
-  height: 48px;
-  line-height: 1.2;
+/* 長押しで文字選択や長押しメニューが出ないように */
+.btn, .seek {
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---- 比較モード ---- */
+.section { padding: 0 2px; }
+.section .seek { height: 32px; }
+
+.section-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#sectionEnd { flex: 1; text-align: right; color: var(--muted); }
+#sectionEnd.set { color: var(--start); }
+
+.btn-tiny {
+  height: 26px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.row-tools { gap: 6px; }
+.btn-tool {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.btn-end { background: #4a3410; color: var(--start); }
+.btn-end:active { background: #6a4a16; }
+.btn-tool.on { background: #164a2a; color: var(--ok); }
+
+.btn-frame {
+  flex: none;
+  min-width: 0;
+  width: 84px;
+  height: 64px;
+  padding: 0 4px;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
 /* ---- 画面下の操作 ---- */
@@ -293,7 +340,10 @@ footer {
 }
 .debug.hidden { display: none; }
 .debug b { color: var(--text); font-weight: normal; }
-#dbgDrift { font-size: 15px; font-weight: bold; }
+#controls .debug { font-size: 11px; line-height: 1.4; }
+#dbgDrift { font-size: 14px; font-weight: bold; }
+#controls .btn-play { height: 64px; }
+#controls .row { margin: 3px 0; }
 #dbgDrift.ok { color: var(--ok); }
 #dbgDrift.warn { color: var(--warn); }
 #dbgDrift.bad { color: var(--bad); }
@@ -327,11 +377,38 @@ footer {
     padding-bottom: calc(4px + env(safe-area-inset-bottom));
   }
   footer .row { margin: 2px 0; }
-  .btn { height: 48px; }
-  .btn-play { height: 52px; min-width: 160px; }
-  #prepControls .btn-play { height: 40px; }
-  .btn-small { height: 24px; }
-  .btn-back { height: 40px; }
+  #prepControls .btn-play { height: 40px; min-width: 160px; }
   .guide { margin: 0; }
-  .debug { flex-basis: 100%; }
+
+  /* 比較モード：動画は左、操作は右の列にまとめる */
+  body.mode-compare { flex-direction: row; }
+  body.mode-compare #videos { flex: 1; min-width: 0; }
+  #controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: 320px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  #controls .row { margin: 3px 0; }
+  #controls .btn { height: 44px; }
+  #controls .btn-small { height: 20px; }
+  #controls .btn-tiny { height: 24px; }
+  #controls .btn-tool { height: 38px; font-size: 11px; }
+  #controls .btn-frame { height: 52px; width: 76px; }
+  #controls .btn-play { height: 52px; }
+  #controls .speed { font-size: 22px; min-width: 64px; }
+  .section .seek { height: 26px; }
+  .message {
+    position: fixed;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    border-radius: 6px;
+  }
 }

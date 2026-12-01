@@ -22,6 +22,10 @@ const SOFT_GAIN = 0.5;           // 微調整の強さ（ズレ1秒あたりの�
 const SOFT_MAX = 0.1;            // 微調整は元の速度の ±10% まで
 const SEEK_WAIT_MAX_MS = 2000;   // 再生前に位置移動の完了を待つ最大時間
 const SETTLE_MS = 300;           // 再生開始・位置合わせの直後は最大ズレを記録しない
+const HOLD_DELAY_MS = 400;       // 「1コマ」ボタンをこれ以上押し続けたら連続で動かす
+const HOLD_REPEAT_MS = 100;      // 連続で動かすときの間隔（0.1秒ごとに1コマ）
+const END_EPS = 0.001;           // 区間の終わりに来たとみなす余裕（秒）
+const UI_REFRESH_MS = 100;       // シークバーや秒数の表示を書き換える間隔
 // 実際に画面に出ているコマの時刻が分かるか（Chrome の requestVideoFrameCallback）
 const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
@@ -35,6 +39,14 @@ const btnDebug = $('btnDebug');
 const btnSync = $('btnSync');
 const btnToCompare = $('btnToCompare');
 const btnToPrep = $('btnToPrep');
+const btnStepBack = $('btnStepBack');
+const btnStepFwd = $('btnStepFwd');
+const btnSetEnd = $('btnSetEnd');
+const btnClearEnd = $('btnClearEnd');
+const btnLoop = $('btnLoop');
+const sectionSeek = $('sectionSeek');
+const sectionPosEl = $('sectionPos');
+const sectionEndEl = $('sectionEnd');
 const prepGuide = $('prepGuide');
 const speedLabel = $('speedLabel');
 const message = $('message');
@@ -57,6 +69,11 @@ let syncTimer = null;
 let maxDrift = 0;
 let hardJumps = 0;
 let settleUntil = 0;
+let endPoint = null;             // 終了点（開始点からの経過時間、秒）。未設定は null
+let loopOn = false;              // ループ再生
+let restarting = false;          // 開始点に戻して再生し直している最中
+let sectionDragging = false;     // 区間シークバーを指で動かしている最中
+let messageTimer = null;
 
 function makeSlot(id) {
   const root = $(id);
@@ -87,7 +104,7 @@ function makeSlot(id) {
   const v = slot.video;
 
   slot.input.addEventListener('change', () => loadFile(slot));
-  v.addEventListener('ended', () => { if (playing) pauseBoth(); });
+  v.addEventListener('ended', () => { if (playing && mode === 'compare') onReachEnd(); });
   v.addEventListener('seeked', () => onSeeked(slot));
   v.addEventListener('timeupdate', () => updatePrepUI(slot));
   v.addEventListener('error', () => {
@@ -176,8 +193,11 @@ function bothStartsSet() {
   return bothReady() && A.start !== null && B.start !== null;
 }
 
-function showMessage(text) {
+// ms を指定すると、その時間がたったらメッセージを消す
+function showMessage(text, ms) {
+  clearTimeout(messageTimer);
   message.textContent = text;
+  if (text && ms) messageTimer = setTimeout(() => { message.textContent = ''; }, ms);
 }
 
 function clampTime(slot, t) {
@@ -334,9 +354,10 @@ function setMode(m) {
 btnToCompare.addEventListener('click', () => {
   if (!bothStartsSet()) return;
   setMode('compare');
-  seekBoth(0);
+  seekBothTo(0);
   resetStats();
   updateButtons();
+  updateCompareUI();
   updateDebug();
 });
 
@@ -356,18 +377,41 @@ function elapsed(slot) {
   return slot.video.currentTime - slot.start;
 }
 
-// 開始点から e 秒の位置へ2本とも移動
-function seekBoth(e) {
-  A.video.currentTime = clampTime(A, A.start + e);
-  B.video.currentTime = clampTime(B, B.start + e);
+// 今の位置（開始点からの経過時間）。上の動画が基準。移動中なら行き先で数える
+function comparePos() {
+  return intendedTime(A) - A.start;
 }
 
-function waitSeeked(v) {
-  if (!v.seeking) return Promise.resolve();
+// 区間の終わり：終了点。未設定なら短い方の動画の終わり
+function maxSection() {
+  return Math.max(0, Math.min(A.video.duration - A.start, B.video.duration - B.start));
+}
+function sectionEnd() {
+  const m = maxSection();
+  return endPoint === null ? m : Math.min(endPoint, m);
+}
+
+// 開始点から e 秒の位置へ2本そろえて移動（区間の中に収める）
+function seekBothTo(e) {
+  e = Math.max(0, Math.min(sectionEnd(), e));
+  requestSeek(A, A.start + e);
+  requestSeek(B, B.start + e);
+  updateCompareUI();
+}
+
+// 位置移動（続けて来た移動も含めて）が全部終わるまで待つ
+function waitSettled(slot) {
+  const v = slot.video;
+  if (!v.seeking && slot.pendingSeek === null) return Promise.resolve();
   return new Promise((resolve) => {
-    const done = () => { clearTimeout(timer); v.removeEventListener('seeked', done); resolve(); };
+    const done = () => {
+      clearTimeout(timer);
+      v.removeEventListener('seeked', check);
+      resolve();
+    };
+    const check = () => { if (!v.seeking && slot.pendingSeek === null) done(); };
     const timer = setTimeout(done, SEEK_WAIT_MAX_MS);
-    v.addEventListener('seeked', done);
+    v.addEventListener('seeked', check);
   });
 }
 
@@ -376,15 +420,13 @@ async function playBoth() {
   playing = true;
   updateButtons();
 
-  // どちらかが最後まで来ていたら開始点から
-  if (A.video.ended || B.video.ended) seekBoth(0);
+  // 区間の終わり（または動画の最後）で止まっていたら開始点から
+  if (A.video.ended || B.video.ended || comparePos() >= sectionEnd() - END_EPS) seekBothTo(0);
   // 動き出す前に B を A と同じ経過時間にそろえる
-  const targetB = B.start + elapsed(A);
-  if (Math.abs(B.video.currentTime - targetB) > FRAME / 2) {
-    B.video.currentTime = clampTime(B, targetB);
-  }
+  const targetB = B.start + comparePos();
+  if (Math.abs(intendedTime(B) - targetB) > FRAME / 2) requestSeek(B, targetB);
   // 2本とも位置移動が終わってから同時に動かす（動き出しのズレを減らす）
-  await Promise.all([waitSeeked(A.video), waitSeeked(B.video)]);
+  await Promise.all([waitSettled(A), waitSettled(B)]);
   if (!playing) return; // 待っている間に一時停止が押された
 
   applySpeed();
@@ -413,7 +455,42 @@ function pauseBoth() {
   stopSync();
   applySpeed(); // 微調整した速度を元に戻す
   updateButtons();
+  updateCompareUI();
   updateDebug();
+}
+
+// 再生を続けたまま開始点に戻す（ループ・再生中の「開始点へ」）
+async function restartFromStart() {
+  if (restarting) return;
+  restarting = true;
+  playing = false;
+  A.video.pause();
+  B.video.pause();
+  stopSync();
+  seekBothTo(0);
+  try {
+    await playBoth();
+  } finally {
+    restarting = false;
+  }
+}
+
+// 区間の終わりに来たとき
+function onReachEnd() {
+  if (restarting) return;
+  if (loopOn) {
+    restartFromStart();
+  } else {
+    pauseBoth();
+    seekBothTo(sectionEnd()); // 2本ともちょうど終わりの位置にそろえる
+  }
+}
+
+// 再生中、毎コマ「区間の終わりに来たか」を確認する
+function checkSectionEnd() {
+  if (!playing || restarting || mode !== 'compare') return;
+  if (A.video.seeking || B.video.seeking) return;
+  if (elapsed(A) >= sectionEnd() - END_EPS) onReachEnd();
 }
 
 btnPlay.addEventListener('click', () => {
@@ -423,10 +500,100 @@ btnPlay.addEventListener('click', () => {
 
 btnRewind.addEventListener('click', () => {
   if (!bothStartsSet()) return;
-  seekBoth(0);
+  if (playing) restartFromStart();
+  else seekBothTo(0);
   resetStats();
   updateDebug();
 });
+
+// ---- 連動コマ送り（上の動画の1コマ単位で2本同時に） ----
+function stepBoth(dir) {
+  if (!bothStartsSet()) return;
+  if (playing) pauseBoth();
+  const f = A.frame;
+  const idx = Math.floor(intendedTime(A) / f + 1e-6);
+  seekBothTo((idx + dir + 0.5) * f - A.start);
+}
+
+// 押した瞬間に1コマ。押し続けると連続で動かす
+function setupHold(btn, dir) {
+  let delayTimer = null;
+  let repeatTimer = null;
+  const stop = () => {
+    clearTimeout(delayTimer);
+    clearInterval(repeatTimer);
+    delayTimer = repeatTimer = null;
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    stop();
+    stepBoth(dir);
+    delayTimer = setTimeout(() => {
+      repeatTimer = setInterval(() => stepBoth(dir), HOLD_REPEAT_MS);
+    }, HOLD_DELAY_MS);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, stop);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+setupHold(btnStepBack, -1);
+setupHold(btnStepFwd, +1);
+
+// ---- 区間シークバー ----
+sectionSeek.addEventListener('pointerdown', () => {
+  sectionDragging = true;
+  if (playing) pauseBoth();
+});
+const endSectionDrag = () => { sectionDragging = false; updateCompareUI(); };
+sectionSeek.addEventListener('pointerup', endSectionDrag);
+sectionSeek.addEventListener('pointercancel', endSectionDrag);
+sectionSeek.addEventListener('change', endSectionDrag);
+sectionSeek.addEventListener('input', () => {
+  if (playing) pauseBoth();
+  seekBothTo(parseFloat(sectionSeek.value));
+});
+
+// ---- 終了点・ループ ----
+btnSetEnd.addEventListener('click', () => {
+  if (!bothStartsSet()) return;
+  const pos = comparePos();
+  if (pos < A.frame / 2) {
+    showMessage('終了点は開始点より後ろで押してください', 3000);
+    return;
+  }
+  endPoint = pos;
+  showMessage('');
+  updateCompareUI();
+});
+
+btnClearEnd.addEventListener('click', () => {
+  endPoint = null;
+  updateCompareUI();
+});
+
+btnLoop.addEventListener('click', () => {
+  loopOn = !loopOn;
+  updateCompareUI();
+});
+
+// ---- 比較モードの表示更新 ----
+function updateCompareUI() {
+  if (mode !== 'compare' || !bothStartsSet()) return;
+  const end = sectionEnd();
+  const pos = Math.max(0, Math.min(end, comparePos()));
+  sectionSeek.max = end;
+  if (!sectionDragging) sectionSeek.value = pos;
+  sectionPosEl.textContent = pos.toFixed(3) + '秒';
+  if (endPoint === null) {
+    sectionEndEl.textContent = '終了点：未設定（' + end.toFixed(2) + '秒まで）';
+    sectionEndEl.classList.remove('set');
+  } else {
+    sectionEndEl.textContent = '終了点：' + end.toFixed(3) + '秒';
+    sectionEndEl.classList.add('set');
+  }
+  btnClearEnd.hidden = endPoint === null;
+  btnLoop.innerHTML = 'ループ<br>' + (loopOn ? 'ON' : 'OFF');
+  btnLoop.classList.toggle('on', loopOn);
+}
 
 // ---- 速度 ----
 function applySpeed() {
@@ -467,6 +634,7 @@ function syncTick() {
   }
   // 最後まで来た・位置合わせの途中なら何もしない
   if (B.video.ended || A.video.ended || B.video.seeking || A.video.seeking) return;
+  if (A.pendingSeek !== null || B.pendingSeek !== null) return;
 
   const target = B.start + elapsed(A);
   if (target < 0 || target > B.video.duration) return;
@@ -560,11 +728,19 @@ function updateDebug() {
   dbg.dropped.textContent = droppedText(A.video) + ' ・ ' + droppedText(B.video);
 }
 
+let lastUiDraw = 0;
+
+// 毎コマ動く見張り役：区間の終わりの確認、最大ズレの記録、表示の書き換え
 function debugLoop(now) {
+  checkSectionEnd();
   trackMaxDrift();
   if (now - lastDebugDraw >= DEBUG_REFRESH_MS) {
     lastDebugDraw = now;
     updateDebug();
+  }
+  if (now - lastUiDraw >= UI_REFRESH_MS) {
+    lastUiDraw = now;
+    updateCompareUI();
   }
   requestAnimationFrame(debugLoop);
 }
