@@ -6,6 +6,7 @@
   --btn: #2f2f2f;
   --btn-active: #444;
   --accent: #2e7dff;
+  --start: #ff9f1a;
   --ok: #3ccf6e;
   --warn: #f5c542;
   --bad: #ff5a5a;
@@ -30,6 +31,10 @@ body {
   height: 100dvh;
   overflow: hidden;
 }
+
+/* ---- モードによる出し分け ---- */
+body.mode-prep .compare-only,
+body.mode-compare .prep-only { display: none !important; }
 
 /* ---- 動画エリア（縦持ち：上下に並べる） ---- */
 #videos {
@@ -86,7 +91,7 @@ body {
 .screen {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 60px;
 }
 
 .screen video {
@@ -113,7 +118,165 @@ body {
 }
 .slot.loaded .placeholder { display: none; }
 
-/* ---- ズレ表示（画面下の操作エリアの一番上） ---- */
+/* ---- 準備モード：動画ごとの操作 ---- */
+.prep {
+  flex: none;
+  padding: 2px 6px 4px;
+  background: var(--panel);
+}
+
+.seek-wrap {
+  position: relative;
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.seek {
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+
+/* 開始点の印（シークバーの上のオレンジの線） */
+.start-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--start);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.prep-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.time {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.start-info {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.start-info.set { color: var(--start); }
+
+/* ---- ボタン ---- */
+.btn {
+  min-width: 64px;
+  height: 56px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--btn);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: bold;
+  touch-action: manipulation;
+  user-select: none;
+}
+.btn:active { background: var(--btn-active); }
+.btn:disabled { opacity: 0.4; }
+
+.btn-step {
+  flex: none;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.btn-start {
+  flex: none;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  background: #4a3410;
+  color: var(--start);
+}
+.btn-start:active { background: #6a4a16; }
+
+.btn-play {
+  flex: 1;
+  max-width: 220px;
+  height: 72px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: var(--accent);
+  font-size: 22px;
+}
+.btn-play:active { filter: brightness(0.85); background: var(--accent); }
+
+.btn-small {
+  height: 34px;
+  min-width: 0;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.btn-small.off { color: var(--muted); }
+
+.btn-back {
+  height: 48px;
+  line-height: 1.2;
+}
+
+/* ---- 画面下の操作 ---- */
+footer {
+  flex: none;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel);
+}
+
+#prepControls .btn-play { height: 56px; }
+
+.guide {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.speed {
+  min-width: 80px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ズレ表示（比較モードの操作エリアの一番上） ---- */
 .debug {
   display: flex;
   flex-wrap: wrap;
@@ -133,83 +296,26 @@ body {
 #dbgDrift.warn { color: var(--warn); }
 #dbgDrift.bad { color: var(--bad); }
 
-/* ---- 画面下の操作 ---- */
-#controls {
-  flex: none;
-  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
-  background: var(--panel);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 4px 0;
-}
-
-.col {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.btn {
-  min-width: 64px;
-  height: 56px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 10px;
-  background: var(--btn);
-  color: var(--text);
-  font-size: 20px;
-  font-weight: bold;
-  touch-action: manipulation;
-  user-select: none;
-}
-.btn:active { background: var(--btn-active); }
-.btn:disabled { opacity: 0.4; }
-
-.btn-play {
-  flex: 1;
-  max-width: 220px;
-  white-space: nowrap;
-  padding: 0 10px;
-  height: 72px;
-  background: var(--accent);
-  font-size: 22px;
-}
-.btn-play:active { filter: brightness(0.85); background: var(--accent); }
-
-.btn-small {
-  height: 34px;
-  min-width: 0;
-  font-size: 12px;
-  padding: 0 8px;
-}
-.btn-small.off { color: var(--muted); }
-
-.speed {
-  min-width: 88px;
-  text-align: center;
-  font-size: 26px;
-  font-weight: bold;
-  font-variant-numeric: tabular-nums;
-}
-
 .message {
-  margin: 2px 0 0;
-  min-height: 1em;
+  flex: none;
+  margin: 0;
+  padding: 4px 8px;
   text-align: center;
   font-size: 13px;
   color: var(--warn);
+  background: var(--panel);
 }
 .message:empty { display: none; }
 
 /* ---- 横持ち：左右に並べる（簡易版。本格的な配置は段階5で） ---- */
 @media (orientation: landscape) {
   #videos { flex-direction: row; }
-  #controls {
+  .slot-bar { padding: 2px 6px; }
+  .pick { padding: 5px 10px; }
+  .seek-wrap, .seek { height: 24px; }
+  .btn-step, .btn-start { height: 36px; }
+  .start-info { display: none; }
+  footer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -218,9 +324,12 @@ body {
     padding-top: 2px;
     padding-bottom: calc(4px + env(safe-area-inset-bottom));
   }
-  #controls .row { margin: 2px 0; }
+  footer .row { margin: 2px 0; }
   .btn { height: 48px; }
   .btn-play { height: 52px; min-width: 160px; }
+  #prepControls .btn-play { height: 40px; }
   .btn-small { height: 24px; }
-  .message, .debug { flex-basis: 100%; }
+  .btn-back { height: 40px; }
+  .guide { margin: 0; }
+  .debug { flex-basis: 100%; }
 }
