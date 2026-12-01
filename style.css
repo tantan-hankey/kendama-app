@@ -1,0 +1,226 @@
+:root {
+  --bg: #111;
+  --panel: #1d1d1d;
+  --text: #f2f2f2;
+  --muted: #9a9a9a;
+  --btn: #2f2f2f;
+  --btn-active: #444;
+  --accent: #2e7dff;
+  --ok: #3ccf6e;
+  --warn: #f5c542;
+  --bad: #ff5a5a;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---- 動画エリア（縦持ち：上下に並べる） ---- */
+#videos {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+}
+
+.slot {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.slot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  background: var(--panel);
+}
+
+.pick {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  user-select: none;
+}
+.pick:active { filter: brightness(0.85); }
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.screen video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+.slot.loaded .placeholder { display: none; }
+
+/* ---- ズレ表示（画面下の操作エリアの一番上） ---- */
+.debug {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 12px;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid #333;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.debug.hidden { display: none; }
+.debug b { color: var(--text); font-weight: normal; }
+#dbgDrift { font-size: 15px; font-weight: bold; }
+#dbgDrift.ok { color: var(--ok); }
+#dbgDrift.warn { color: var(--warn); }
+#dbgDrift.bad { color: var(--bad); }
+
+/* ---- 画面下の操作 ---- */
+#controls {
+  flex: none;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.btn {
+  min-width: 64px;
+  height: 56px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--btn);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: bold;
+  touch-action: manipulation;
+  user-select: none;
+}
+.btn:active { background: var(--btn-active); }
+.btn:disabled { opacity: 0.4; }
+
+.btn-play {
+  flex: 1;
+  max-width: 220px;
+  white-space: nowrap;
+  padding: 0 10px;
+  height: 72px;
+  background: var(--accent);
+  font-size: 22px;
+}
+.btn-play:active { filter: brightness(0.85); background: var(--accent); }
+
+.btn-small {
+  height: 34px;
+  min-width: 0;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.btn-small.off { color: var(--muted); }
+
+.speed {
+  min-width: 88px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+.message {
+  margin: 2px 0 0;
+  min-height: 1em;
+  text-align: center;
+  font-size: 13px;
+  color: var(--warn);
+}
+.message:empty { display: none; }
+
+/* ---- 横持ち：左右に並べる（簡易版。本格的な配置は段階5で） ---- */
+@media (orientation: landscape) {
+  #videos { flex-direction: row; }
+  #controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 16px;
+    padding-top: 2px;
+    padding-bottom: calc(4px + env(safe-area-inset-bottom));
+  }
+  #controls .row { margin: 2px 0; }
+  .btn { height: 48px; }
+  .btn-play { height: 52px; min-width: 160px; }
+  .btn-small { height: 24px; }
+  .message, .debug { flex-basis: 100%; }
+}
