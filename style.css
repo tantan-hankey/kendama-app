@@ -401,6 +401,11 @@ footer {
 
 #prepControls .btn-play { height: 56px; }
 
+/* 「ホーム画面に追加」ボタン（出せるときだけ） */
+.install-row { display: flex; justify-content: center; }
+.btn.btn-install { height: 30px; margin: 0 0 6px; padding: 0 14px; font-size: 13px; background: #163a6e; color: var(--text); }
+.btn.btn-install[hidden] { display: none; }
+
 .guide {
   margin: 0 0 4px;
   text-align: center;
