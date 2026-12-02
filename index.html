@@ -83,29 +83,42 @@
       <span>開始点から 上/下 <b id="dbgTimes">—</b></span>
       <span>取りこぼしコマ 上/下 <b id="dbgDropped">—</b></span>
     </div>
-    <!-- 区間（開始点〜終了点）のシークバー -->
+    <!-- 始まり〜終わりのシークバー。上段＝今の位置（●）、下段＝ループ範囲の印（◆） -->
     <div class="section">
-      <input id="sectionSeek" class="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="区間の中の位置">
       <div class="section-info">
         <span id="sectionPos">0.000秒</span>
-        <span id="sectionEnd">終了点：未設定</span>
-        <button id="btnClearEnd" class="btn btn-tiny" hidden>解除</button>
+        <span id="sectionRange">—</span>
+      </div>
+      <div id="bar" class="bar" aria-label="始まり〜終わりの中の位置とループ範囲">
+        <div class="bar-track">
+          <div id="barLoop" class="bar-loop"></div>
+          <div id="barHead" class="bar-head"></div>
+        </div>
+        <div class="bar-handles">
+          <div id="loopInMark" class="bar-mark">◆</div>
+          <div id="loopOutMark" class="bar-mark">◆</div>
+        </div>
+      </div>
+      <div class="section-info">
+        <span id="loopRange">ループ —</span>
+        <span class="debug-toggles">
+          <button id="btnDebug" class="btn btn-tiny">ズレ表示 ON</button>
+          <button id="btnSync" class="btn btn-tiny">ズレ補正 ON</button>
+        </span>
       </div>
     </div>
     <div class="row row-tools">
-      <button id="btnRewind" class="btn btn-tool">⏮<br>開始点へ</button>
-      <button id="btnSetEnd" class="btn btn-tool btn-end">ここを<br>終了点に</button>
+      <button id="btnRewind" class="btn btn-tool">⏮<br>始まりへ</button>
+      <button id="btnSetViewStart" class="btn btn-tool btn-end">ここを<br>始まりに</button>
+      <button id="btnSetViewEnd" class="btn btn-tool btn-end">ここを<br>終わりに</button>
+      <button id="btnViewAll" class="btn btn-tool">全体を<br>表示</button>
+    </div>
+    <div class="row row-tools">
+      <button id="btnSpeedDown" class="btn btn-speed" aria-label="速度を下げる">−</button>
+      <div id="speedLabel" class="speed">0.5倍</div>
+      <button id="btnSpeedUp" class="btn btn-speed" aria-label="速度を上げる">＋</button>
       <button id="btnLoop" class="btn btn-tool">ループ<br>OFF</button>
       <button id="btnToPrep" class="btn btn-tool">開始点を<br>合わせ直す</button>
-    </div>
-    <div class="row">
-      <button id="btnSpeedDown" class="btn" aria-label="速度を下げる">−</button>
-      <div id="speedLabel" class="speed">0.5倍</div>
-      <button id="btnSpeedUp" class="btn" aria-label="速度を上げる">＋</button>
-      <div class="col">
-        <button id="btnDebug" class="btn btn-small">ズレ表示 ON</button>
-        <button id="btnSync" class="btn btn-small">ズレ補正 ON</button>
-      </div>
     </div>
     <div class="row">
       <button id="btnStepBack" class="btn btn-frame">◀ 1コマ</button>
