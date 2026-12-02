@@ -41,12 +41,18 @@ const btnToCompare = $('btnToCompare');
 const btnToPrep = $('btnToPrep');
 const btnStepBack = $('btnStepBack');
 const btnStepFwd = $('btnStepFwd');
-const btnSetEnd = $('btnSetEnd');
-const btnClearEnd = $('btnClearEnd');
+const btnSetViewStart = $('btnSetViewStart');
+const btnSetViewEnd = $('btnSetViewEnd');
+const btnViewAll = $('btnViewAll');
 const btnLoop = $('btnLoop');
-const sectionSeek = $('sectionSeek');
+const bar = $('bar');
+const barHead = $('barHead');
+const barLoop = $('barLoop');
+const loopInMark = $('loopInMark');
+const loopOutMark = $('loopOutMark');
 const sectionPosEl = $('sectionPos');
-const sectionEndEl = $('sectionEnd');
+const sectionRangeEl = $('sectionRange');
+const loopRangeEl = $('loopRange');
 const prepGuide = $('prepGuide');
 const speedLabel = $('speedLabel');
 const message = $('message');
@@ -69,10 +75,14 @@ let syncTimer = null;
 let maxDrift = 0;
 let hardJumps = 0;
 let settleUntil = 0;
-let endPoint = null;             // 終了点（開始点からの経過時間、秒）。未設定は null
+// 比較画面の範囲（すべて開始点からの経過時間、秒、2本共通）。null は初期値
+let viewStart = null;            // 始まり（初期値 0 ＝ 開始点）
+let viewEnd = null;              // 終わり（初期値 短い方の動画の終わり）
+let loopIn = null;               // ループ始（初期値 始まり）
+let loopOut = null;              // ループ終（初期値 終わり）
 let loopOn = false;              // ループ再生
 let restarting = false;          // 開始点に戻して再生し直している最中
-let sectionDragging = false;     // 区間シークバーを指で動かしている最中
+let barDrag = null;              // シークバーでつかんでいるもの：'head'（●）/'in'/'out'（◆）
 let messageTimer = null;
 
 function makeSlot(id) {
@@ -160,6 +170,8 @@ function loadFile(slot) {
   slot.pendingSeek = null;
   slot.frame = FRAME;
   slot.fps = null;
+  // 比較画面の始まり・終わり・ループ範囲は初期値に戻す
+  viewStart = viewEnd = loopIn = loopOut = null;
   slot.url = URL.createObjectURL(file);
   slot.nameEl.textContent = file.name;
   slot.root.classList.remove('loaded');
@@ -383,18 +395,39 @@ function comparePos() {
   return intendedTime(A) - A.start;
 }
 
-// 区間の終わり：終了点。未設定なら短い方の動画の終わり
-function maxSection() {
+// ---- 範囲（すべて開始点からの経過時間、2本共通） ----
+// 2本とも映像がある範囲：開始点より前は短い方の頭まで、後ろは短い方の終わりまで
+function fullMin() {
+  return -Math.min(A.start, B.start);
+}
+function fullMax() {
   return Math.max(0, Math.min(A.video.duration - A.start, B.video.duration - B.start));
 }
-function sectionEnd() {
-  const m = maxSection();
-  return endPoint === null ? m : Math.min(endPoint, m);
+function minGap() {
+  return 2 * A.frame; // ループ範囲・始まり〜終わりは最低2コマ
+}
+function clampNum(x, lo, hi) {
+  return Math.max(lo, Math.min(hi, x));
 }
 
-// 開始点から e 秒の位置へ2本そろえて移動（区間の中に収める）
+// 始まり〜終わり（vs〜ve）とループ範囲（li〜lo）を、必ず正しい並びに収めて返す
+function range() {
+  const fm = fullMin();
+  const fM = fullMax();
+  const gap = minGap() - 1e-6; // 小数の計算誤差でちょうど2コマが「足りない」と判定されないように
+  let vs = clampNum(viewStart === null ? 0 : viewStart, fm, fM);
+  let ve = clampNum(viewEnd === null ? fM : viewEnd, fm, fM);
+  if (ve - vs < gap) { vs = clampNum(0, fm, fM); ve = fM; }
+  let li = clampNum(loopIn === null ? vs : loopIn, vs, ve);
+  let lo = clampNum(loopOut === null ? ve : loopOut, vs, ve);
+  if (lo - li < gap) { li = vs; lo = ve; }
+  return { vs, ve, li, lo };
+}
+
+// 開始点から e 秒の位置へ2本そろえて移動（始まり〜終わりの中に収める）
 function seekBothTo(e) {
-  e = Math.max(0, Math.min(sectionEnd(), e));
+  const r = range();
+  e = clampNum(e, r.vs, r.ve);
   requestSeek(A, A.start + e);
   requestSeek(B, B.start + e);
   updateCompareUI();
@@ -421,8 +454,15 @@ async function playBoth() {
   playing = true;
   updateButtons();
 
-  // 区間の終わり（または動画の最後）で止まっていたら開始点から
-  if (A.video.ended || B.video.ended || comparePos() >= sectionEnd() - END_EPS) seekBothTo(0);
+  // 再生を始める位置：ループ ON ならループ範囲の外にいたらループ始から、
+  // ループ OFF なら終わり（または動画の最後）で止まっていたら始まりから
+  const r = range();
+  const pos = comparePos();
+  if (loopOn) {
+    if (pos < r.li - END_EPS || pos >= r.lo - END_EPS) seekBothTo(r.li);
+  } else if (A.video.ended || B.video.ended || pos >= r.ve - END_EPS) {
+    seekBothTo(r.vs);
+  }
   // 動き出す前に B を A と同じ経過時間にそろえる
   const targetB = B.start + comparePos();
   if (Math.abs(intendedTime(B) - targetB) > FRAME / 2) requestSeek(B, targetB);
@@ -460,15 +500,15 @@ function pauseBoth() {
   updateDebug();
 }
 
-// 再生を続けたまま開始点に戻す（ループ・再生中の「開始点へ」）
-async function restartFromStart() {
+// 再生を続けたまま e の位置に戻す（ループ・再生中の「始まりへ」）
+async function restartFrom(e) {
   if (restarting) return;
   restarting = true;
   playing = false;
   A.video.pause();
   B.video.pause();
   stopSync();
-  seekBothTo(0);
+  seekBothTo(e);
   try {
     await playBoth();
   } finally {
@@ -476,22 +516,24 @@ async function restartFromStart() {
   }
 }
 
-// 区間の終わりに来たとき
+// 止まる場所（ループ ON ならループ終、OFF なら終わり）に来たとき
 function onReachEnd() {
   if (restarting) return;
+  const r = range();
   if (loopOn) {
-    restartFromStart();
+    restartFrom(r.li);
   } else {
     pauseBoth();
-    seekBothTo(sectionEnd()); // 2本ともちょうど終わりの位置にそろえる
+    seekBothTo(r.ve); // 2本ともちょうど終わりの位置にそろえる
   }
 }
 
-// 再生中、毎コマ「区間の終わりに来たか」を確認する
+// 再生中、毎コマ「止まる場所に来たか」を確認する
 function checkSectionEnd() {
   if (!playing || restarting || mode !== 'compare') return;
   if (A.video.seeking || B.video.seeking) return;
-  if (elapsed(A) >= sectionEnd() - END_EPS) onReachEnd();
+  const r = range();
+  if (elapsed(A) >= (loopOn ? r.lo : r.ve) - END_EPS) onReachEnd();
 }
 
 btnPlay.addEventListener('click', () => {
@@ -499,10 +541,13 @@ btnPlay.addEventListener('click', () => {
   else playBoth();
 });
 
+// 「始まりへ」：ループ ON ならループ始、OFF なら始まりへ
 btnRewind.addEventListener('click', () => {
   if (!bothStartsSet()) return;
-  if (playing) restartFromStart();
-  else seekBothTo(0);
+  const r = range();
+  const e = loopOn ? r.li : r.vs;
+  if (playing) restartFrom(e);
+  else seekBothTo(e);
   resetStats();
   updateDebug();
 });
@@ -539,35 +584,106 @@ function setupHold(btn, action) {
 setupHold(btnStepBack, () => stepBoth(-1));
 setupHold(btnStepFwd, () => stepBoth(+1));
 
-// ---- 区間シークバー ----
-sectionSeek.addEventListener('pointerdown', () => {
-  sectionDragging = true;
-  if (playing) pauseBoth();
-});
-const endSectionDrag = () => { sectionDragging = false; updateCompareUI(); };
-sectionSeek.addEventListener('pointerup', endSectionDrag);
-sectionSeek.addEventListener('pointercancel', endSectionDrag);
-sectionSeek.addEventListener('change', endSectionDrag);
-sectionSeek.addEventListener('input', () => {
-  if (playing) pauseBoth();
-  seekBothTo(parseFloat(sectionSeek.value));
-});
+// ---- 自作シークバー：上段で今の位置（●）、下段でループ範囲の印（◆）を動かす ----
+const barTrack = bar.querySelector('.bar-track');
+const barHandles = bar.querySelector('.bar-handles');
 
-// ---- 終了点・ループ ----
-btnSetEnd.addEventListener('click', () => {
+// 指の横位置 → 開始点からの経過時間（始まり〜終わりの中）
+function posFromX(clientX) {
+  const rect = barTrack.getBoundingClientRect();
+  const ratio = clampNum((clientX - rect.left) / rect.width, 0, 1);
+  const r = range();
+  return r.vs + ratio * (r.ve - r.vs);
+}
+
+function applyBarDrag(clientX) {
+  const e = posFromX(clientX);
+  const r = range();
+  const gap = minGap();
+  if (barDrag === 'in') {
+    loopIn = clampNum(e, r.vs, r.lo - gap);
+    loopOut = r.lo;
+    seekBothTo(loopIn);      // ◆の位置の映像を2本そろって見せる
+  } else if (barDrag === 'out') {
+    loopOut = clampNum(e, r.li + gap, r.ve);
+    loopIn = r.li;
+    seekBothTo(loopOut);
+  } else {
+    seekBothTo(e);
+  }
+}
+
+bar.addEventListener('pointerdown', (ev) => {
   if (!bothStartsSet()) return;
+  ev.preventDefault();
+  if (playing) pauseBoth();
+  try { bar.setPointerCapture(ev.pointerId); } catch (e) { /* 何もしない */ }
+  if (ev.clientY >= barHandles.getBoundingClientRect().top - 2) {
+    // 下段：近い方の◆をつかむ
+    const r = range();
+    const e = posFromX(ev.clientX);
+    const dIn = Math.abs(e - r.li);
+    const dOut = Math.abs(e - r.lo);
+    if (dIn < dOut) barDrag = 'in';
+    else if (dOut < dIn) barDrag = 'out';
+    else barDrag = e <= r.li ? 'in' : 'out'; // 2つが重なっているときは指のある側
+  } else {
+    barDrag = 'head';
+  }
+  loopInMark.classList.toggle('active', barDrag === 'in');
+  loopOutMark.classList.toggle('active', barDrag === 'out');
+  applyBarDrag(ev.clientX);
+});
+bar.addEventListener('pointermove', (ev) => {
+  if (barDrag) applyBarDrag(ev.clientX);
+});
+const endBarDrag = () => {
+  barDrag = null;
+  loopInMark.classList.remove('active');
+  loopOutMark.classList.remove('active');
+  updateCompareUI();
+};
+bar.addEventListener('pointerup', endBarDrag);
+bar.addEventListener('pointercancel', endBarDrag);
+bar.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- 始まり・終わり・ループ ----
+btnSetViewStart.addEventListener('click', () => {
+  if (!bothStartsSet()) return;
+  const r = range();
   const pos = comparePos();
-  if (pos < A.frame / 2) {
-    showMessage('終了点は開始点より後ろで押してください', 3000);
+  if (pos > r.ve - minGap()) {
+    showMessage('終わりに近すぎます。終わりより前で押してください', 3000);
     return;
   }
-  endPoint = pos;
+  viewStart = pos;
+  viewEnd = r.ve;
+  loopIn = loopOut = null; // ループ範囲は始まり〜終わり全体に戻す
   showMessage('');
   updateCompareUI();
 });
 
-btnClearEnd.addEventListener('click', () => {
-  endPoint = null;
+btnSetViewEnd.addEventListener('click', () => {
+  if (!bothStartsSet()) return;
+  const r = range();
+  const pos = comparePos();
+  if (pos < r.vs + minGap()) {
+    showMessage('始まりに近すぎます。始まりより後ろで押してください', 3000);
+    return;
+  }
+  viewStart = r.vs;
+  viewEnd = pos;
+  loopIn = loopOut = null;
+  showMessage('');
+  updateCompareUI();
+});
+
+// 全体を表示：2本とも映像がある範囲全部（開始点より前も）
+btnViewAll.addEventListener('click', () => {
+  if (!bothStartsSet()) return;
+  viewStart = fullMin();
+  viewEnd = fullMax();
+  loopIn = loopOut = null;
   updateCompareUI();
 });
 
@@ -577,21 +693,28 @@ btnLoop.addEventListener('click', () => {
 });
 
 // ---- 比較モードの表示更新 ----
+function fmtSec(x, digits) {
+  return (x < -0.0005 ? '−' : '') + Math.abs(x).toFixed(digits);
+}
+
 function updateCompareUI() {
   if (mode !== 'compare' || !bothStartsSet()) return;
-  const end = sectionEnd();
-  const pos = Math.max(0, Math.min(end, comparePos()));
-  sectionSeek.max = end;
-  if (!sectionDragging) sectionSeek.value = pos;
-  sectionPosEl.textContent = pos.toFixed(3) + '秒';
-  if (endPoint === null) {
-    sectionEndEl.textContent = '終了点：未設定（' + end.toFixed(2) + '秒まで）';
-    sectionEndEl.classList.remove('set');
-  } else {
-    sectionEndEl.textContent = '終了点：' + end.toFixed(3) + '秒';
-    sectionEndEl.classList.add('set');
-  }
-  btnClearEnd.hidden = endPoint === null;
+  const r = range();
+  const span = r.ve - r.vs || 1;
+  const pct = (x) => (clampNum((x - r.vs) / span, 0, 1) * 100) + '%';
+  const pos = clampNum(comparePos(), r.vs, r.ve);
+
+  barHead.style.left = pct(pos);
+  barLoop.style.left = pct(r.li);
+  barLoop.style.width = ((r.lo - r.li) / span * 100) + '%';
+  loopInMark.style.left = pct(r.li);
+  loopOutMark.style.left = pct(r.lo);
+  bar.classList.toggle('loop-on', loopOn);
+
+  sectionPosEl.textContent = fmtSec(pos, 3) + '秒';
+  sectionRangeEl.textContent = '始まり ' + fmtSec(r.vs, 2) + ' 〜 終わり ' + fmtSec(r.ve, 2) + '秒';
+  loopRangeEl.textContent = 'ループ ' + fmtSec(r.li, 2) + '〜' + fmtSec(r.lo, 2) + '秒';
+  loopRangeEl.classList.toggle('on', loopOn);
   btnLoop.innerHTML = 'ループ<br>' + (loopOn ? 'ON' : 'OFF');
   btnLoop.classList.toggle('on', loopOn);
 }
