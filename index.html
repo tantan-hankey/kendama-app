@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111111">
   <title>けん玉 動画比較</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="mode-prep">
@@ -74,6 +77,8 @@
 
   <!-- 準備モードの画面下 -->
   <footer id="prepControls" class="prep-only">
+    <!-- Chrome が「ホーム画面に追加できる」と知らせてきたときだけ出す -->
+    <div class="install-row"><button id="btnInstall" class="btn btn-tiny btn-install" hidden>📲 ホーム画面に追加</button></div>
     <p id="prepGuide" class="guide">2本の動画を選び、それぞれ技の始まりで「ここを開始点に」を押してください</p>
     <div class="row">
       <button class="btn btn-layout portrait-only" aria-label="2本の並べ方を切り替える">並び<br>上下</button>

@@ -1314,6 +1314,38 @@ setInterval(saveSettings, SAVE_INTERVAL_MS);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveSettings(); });
 window.addEventListener('pagehide', saveSettings);
 
+// ---- ホーム画面に追加（PWA） ----
+// 部品の控えを持つ係（sw.js）を登録する。ネットがないときでもホーム画面から開けるように
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    try {
+      navigator.serviceWorker.register('./sw.js').catch(() => { /* 登録できなくてもアプリはそのまま使える */ });
+    } catch (e) { /* 同上 */ }
+  });
+}
+
+// Chrome が「追加できる」と知らせてきたときだけ「ホーム画面に追加」ボタンを出す
+const btnInstall = $('btnInstall');
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // Chrome が自分で出す案内の代わりに、このボタンで追加してもらう
+  installPrompt = e;
+  btnInstall.hidden = false;
+});
+btnInstall.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  const p = installPrompt;
+  installPrompt = null;
+  btnInstall.hidden = true;
+  try {
+    await p.prompt();
+  } catch (e) { /* 何もしない（メニューからも追加できる） */ }
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  btnInstall.hidden = true;
+});
+
 // ---- 初期表示 ----
 layoutLR = store.layoutLR; // 前回の並び方
 setMode('prep');
