@@ -51,6 +51,11 @@ const btnSetViewStart = $('btnSetViewStart');
 const btnSetViewEnd = $('btnSetViewEnd');
 const btnViewAll = $('btnViewAll');
 const btnLoop = $('btnLoop');
+const btnOverlay = $('btnOverlay');
+const overlayRow = $('overlayRow');
+const overlayOpacityEl = $('overlayOpacity');
+const overlayOpacityLabel = $('overlayOpacityLabel');
+const btnMoveTarget = $('btnMoveTarget');
 const bar = $('bar');
 const barHead = $('barHead');
 const barLoop = $('barLoop');
@@ -90,6 +95,11 @@ let loopOn = false;              // ループ再生
 let restarting = false;          // 開始点に戻して再生し直している最中
 let barDrag = null;              // シークバーでつかんでいるもの：'head'（●）/'in'/'out'（◆）
 let messageTimer = null;
+// 重ねて表示（比較画面だけ）
+let overlayOn = false;           // 自分の上にお手本を重ねる
+let overlayOpacity = 0.5;        // お手本の濃さ（0〜1）
+let overlayMoveBoth = false;     // 重ねているとき、指で2本いっしょに動かす（false＝お手本だけ）
+let slotsMade = false;           // 2本の欄を作り終えたか
 
 function makeSlot(id) {
   const root = $(id);
@@ -111,7 +121,7 @@ function makeSlot(id) {
     soundBtn: q('.btn-sound'),
     resetViewBtn: q('.btn-reset-view'),
     zoom: 1,            // 拡大率
-    panX: 0,            // 表示位置の移動量（px）
+    panX: 0,            // 表示位置の移動量（枠の幅・高さに対する割合）
     panY: 0,
     flip: false,        // 左右反転
     muted: true,        // 音なし（初期は消音）
@@ -176,11 +186,13 @@ function makeSlot(id) {
     v.muted = slot.muted;
     updateSlotButtons(slot);
   });
-  // 拡大・移動を元に戻す（左右反転はそのまま）
+  // 拡大・移動を元に戻す（左右反転はそのまま。重ねて「2本」のときは2本とも）
   slot.resetViewBtn.addEventListener('click', () => {
-    slot.zoom = 1;
-    slot.panX = slot.panY = 0;
-    applyView(slot);
+    for (const t of gestureTargets(slot)) {
+      t.zoom = 1;
+      t.panX = t.panY = 0;
+      applyView(t);
+    }
   });
 
   setupViewGestures(slot);
@@ -190,31 +202,83 @@ function makeSlot(id) {
 
 const A = makeSlot('slotA'); // 自分（基準）。画面では後（下・右）
 const B = makeSlot('slotB'); // お手本。画面では先（上・左）
+slotsMade = true;
 
 // ---- 拡大縮小・表示位置の移動・左右反転 ----
+// 表示位置（panX / panY）は「枠の幅・高さに対する割合」で持つ。
+// 向きを変えたり、並べる⇔重ねるで枠の大きさが変わっても、同じところが見えるように。
+function screenSize(slot) {
+  return { w: slot.screen.clientWidth || 1, h: slot.screen.clientHeight || 1 };
+}
+function panPx(slot) {
+  const s = screenSize(slot);
+  return { x: slot.panX * s.w, y: slot.panY * s.h };
+}
+function setPanPx(slot, x, y) {
+  const s = screenSize(slot);
+  slot.panX = x / s.w;
+  slot.panY = y / s.h;
+}
+
+function viewChanged(slot) {
+  return Math.abs(slot.zoom - 1) > 0.01 || Math.abs(slot.panX) > 0.003 || Math.abs(slot.panY) > 0.003;
+}
+
 // 動画の表示を、拡大率・移動量・反転に合わせて変える（再生には一切触らない）
 function applyView(slot) {
+  const p = panPx(slot);
   slot.video.style.transform =
-    'translate(' + slot.panX + 'px, ' + slot.panY + 'px) scale(' + slot.zoom + ') scaleX(' + (slot.flip ? -1 : 1) + ')';
-  const changed = Math.abs(slot.zoom - 1) > 0.01 || Math.abs(slot.panX) > 1 || Math.abs(slot.panY) > 1;
-  slot.resetViewBtn.hidden = !changed;
+    'translate(' + p.x + 'px, ' + p.y + 'px) scale(' + slot.zoom + ') scaleX(' + (slot.flip ? -1 : 1) + ')';
+  updateResetButtons();
+}
+
+// 「元に戻す」は拡大・移動しているときだけ表示。重ねて「2本」のときは、お手本の欄のボタンで2本分
+function updateResetButtons() {
+  if (!slotsMade) return; // 2本の欄を作っている途中
+  const both = overlayOn && overlayMoveBoth;
+  A.resetViewBtn.hidden = !viewChanged(A);
+  B.resetViewBtn.hidden = !(viewChanged(B) || (both && viewChanged(A)));
 }
 
 // 動画が枠の外へ行きすぎないよう、移動量を収める
 function clampPan(slot) {
-  const w = slot.screen.clientWidth;
-  const h = slot.screen.clientHeight;
+  const { w, h } = screenSize(slot);
   const z = slot.zoom;
   const maxX = Math.max(0, (z * w + w) / 2 - PAN_KEEP * Math.min(z * w, w));
   const maxY = Math.max(0, (z * h + h) / 2 - PAN_KEEP * Math.min(z * h, h));
-  slot.panX = Math.max(-maxX, Math.min(maxX, slot.panX));
-  slot.panY = Math.max(-maxY, Math.min(maxY, slot.panY));
+  const p = panPx(slot);
+  setPanPx(slot, Math.max(-maxX, Math.min(maxX, p.x)), Math.max(-maxY, Math.min(maxY, p.y)));
 }
 
 // 枠の中心から見た指の位置
 function fromCenter(slot, x, y) {
   const r = slot.screen.getBoundingClientRect();
   return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) };
+}
+
+// 指で動かす動画：ふつうはその動画だけ。比較画面で重ねて「動かす：2本」のときは、お手本と自分の2本
+function gestureTargets(slot) {
+  if (mode === 'compare' && overlayOn && overlayMoveBoth && slot === B) return [B, A];
+  return [slot];
+}
+
+// 操作の始まりの状態を覚えておく
+function snapshot(targets) {
+  return targets.map((t) => { const p = panPx(t); return { t, zoom: t.zoom, x: p.x, y: p.y }; });
+}
+
+// 指を受けている動画（lead）が 拡大率 zLead・移動量 (xLead, yLead) になったとき、
+// 一緒に動かす動画にも同じ拡大・移動をかける（重なり具合を保つ）
+function moveTargets(snap, zLead, xLead, yLead) {
+  const lead = snap[0];
+  const k = zLead / lead.zoom;
+  for (const s of snap) {
+    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, s.zoom * k));
+    setPanPx(s.t, xLead + k * (s.x - lead.x), yLead + k * (s.y - lead.y));
+    s.t.zoom = z;
+    clampPan(s.t);
+    applyView(s.t);
+  }
 }
 
 // 指1本で移動、指2本でピンチ（指の真ん中にある部分が指の下に留まる）。マウスホイールでも拡大縮小
@@ -225,19 +289,21 @@ function setupViewGestures(slot) {
 
   const begin = () => {
     const list = [...pts.values()];
+    const snap = snapshot(gestureTargets(slot));
+    const lead = snap[0];
     if (list.length >= 2) {
       const [p, q] = list;
       const m = fromCenter(slot, (p.x + q.x) / 2, (p.y + q.y) / 2);
       g = {
         type: 'pinch',
+        snap,
         dist: Math.max(1, Math.hypot(p.x - q.x, p.y - q.y)),
-        zoom: slot.zoom,
         // 指の真ん中にある「動画の中の点」（拡大前の座標）
-        cx: (m.x - slot.panX) / slot.zoom,
-        cy: (m.y - slot.panY) / slot.zoom,
+        cx: (m.x - lead.x) / lead.zoom,
+        cy: (m.y - lead.y) / lead.zoom,
       };
     } else if (list.length === 1) {
-      g = { type: 'pan', x: list[0].x, y: list[0].y, panX: slot.panX, panY: slot.panY };
+      g = { type: 'pan', snap, x: list[0].x, y: list[0].y };
     } else {
       g = null;
     }
@@ -256,21 +322,17 @@ function setupViewGestures(slot) {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!g) return;
+    const lead = g.snap[0];
     if (g.type === 'pinch' && pts.size >= 2) {
       const [p, q] = [...pts.values()];
       const d = Math.hypot(p.x - q.x, p.y - q.y);
-      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, g.zoom * d / g.dist));
+      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, lead.zoom * d / g.dist));
       const m = fromCenter(slot, (p.x + q.x) / 2, (p.y + q.y) / 2);
-      slot.zoom = z;
-      slot.panX = m.x - z * g.cx;
-      slot.panY = m.y - z * g.cy;
+      moveTargets(g.snap, z, m.x - z * g.cx, m.y - z * g.cy);
     } else if (g.type === 'pan') {
       const p = pts.get(e.pointerId);
-      slot.panX = g.panX + (p.x - g.x);
-      slot.panY = g.panY + (p.y - g.y);
+      moveTargets(g.snap, lead.zoom, lead.x + (p.x - g.x), lead.y + (p.y - g.y));
     }
-    clampPan(slot);
-    applyView(slot);
   });
 
   const end = (e) => {
@@ -284,22 +346,28 @@ function setupViewGestures(slot) {
   el.addEventListener('wheel', (e) => {
     if (!slot.root.classList.contains('loaded')) return;
     e.preventDefault();
+    const snap = snapshot(gestureTargets(slot));
+    const lead = snap[0];
     const m = fromCenter(slot, e.clientX, e.clientY);
-    const cx = (m.x - slot.panX) / slot.zoom;
-    const cy = (m.y - slot.panY) / slot.zoom;
-    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, slot.zoom * Math.exp(-e.deltaY * WHEEL_ZOOM_RATE)));
-    slot.zoom = z;
-    slot.panX = m.x - z * cx;
-    slot.panY = m.y - z * cy;
-    clampPan(slot);
-    applyView(slot);
+    const cx = (m.x - lead.x) / lead.zoom;
+    const cy = (m.y - lead.y) / lead.zoom;
+    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, lead.zoom * Math.exp(-e.deltaY * WHEEL_ZOOM_RATE)));
+    moveTargets(snap, z, m.x - z * cx, m.y - z * cy);
   }, { passive: false });
 }
 
-// 画面の向きが変わって枠の大きさが変わったら、移動量を収め直す
-window.addEventListener('resize', () => {
-  for (const s of [A, B]) { clampPan(s); applyView(s); }
-});
+// 枠の大きさが変わったら（向きの切り替え、並べる⇔重ねる など）、移動量を収め直して表示し直す
+if ('ResizeObserver' in window) {
+  const ro = new ResizeObserver(() => {
+    for (const s of [A, B]) { clampPan(s); applyView(s); }
+  });
+  ro.observe(A.screen);
+  ro.observe(B.screen);
+} else {
+  window.addEventListener('resize', () => {
+    for (const s of [A, B]) { clampPan(s); applyView(s); }
+  });
+}
 
 // 反転・音ボタンの表示
 function updateSlotButtons(slot) {
@@ -858,6 +926,35 @@ btnLoop.addEventListener('click', () => {
   updateCompareUI();
 });
 
+// ---- 重ねて表示（見た目だけの切り替え。再生・同期には触らない） ----
+function updateOverlayUI() {
+  document.body.classList.toggle('overlay', overlayOn);
+  document.body.style.setProperty('--overlay-opacity', String(overlayOpacity));
+  overlayRow.hidden = !overlayOn;
+  btnOverlay.innerHTML = '重ねる<br>' + (overlayOn ? 'ON' : 'OFF');
+  btnOverlay.classList.toggle('on', overlayOn);
+  overlayOpacityEl.value = String(Math.round(overlayOpacity * 100));
+  overlayOpacityLabel.textContent = Math.round(overlayOpacity * 100) + '%';
+  btnMoveTarget.innerHTML = '動かす：<br>' + (overlayMoveBoth ? '2本' : 'お手本');
+  btnMoveTarget.classList.toggle('on', overlayMoveBoth);
+  updateResetButtons();
+}
+
+btnOverlay.addEventListener('click', () => {
+  overlayOn = !overlayOn;
+  updateOverlayUI();
+});
+
+overlayOpacityEl.addEventListener('input', () => {
+  overlayOpacity = Math.max(0, Math.min(1, parseInt(overlayOpacityEl.value, 10) / 100));
+  updateOverlayUI();
+});
+
+btnMoveTarget.addEventListener('click', () => {
+  overlayMoveBoth = !overlayMoveBoth;
+  updateOverlayUI();
+});
+
 // ---- 比較モードの表示更新 ----
 function fmtSec(x, digits) {
   return (x < -0.0005 ? '−' : '') + Math.abs(x).toFixed(digits);
@@ -1050,3 +1147,4 @@ applySpeed();
 updatePrepUI(A);
 updatePrepUI(B);
 updateButtons();
+updateOverlayUI();

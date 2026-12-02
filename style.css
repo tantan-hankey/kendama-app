@@ -373,9 +373,10 @@ body.mode-compare .prep-only { display: none !important; }
   flex: 1;
   min-width: 0;
   height: 44px;
-  padding: 0 4px;
-  font-size: 12px;
+  padding: 0 2px;
+  font-size: 11px;
   line-height: 1.25;
+  white-space: nowrap;
 }
 .btn-end { background: #4a3410; color: var(--start); }
 .btn-end:active { background: #6a4a16; }
@@ -452,6 +453,70 @@ footer {
 #dbgDrift.warn { color: var(--warn); }
 #dbgDrift.bad { color: var(--bad); }
 
+/* ---- 重ねて表示（比較画面だけ）：自分の上にお手本を透かして重ねる ---- */
+body.mode-compare.overlay #videos { position: relative; }
+body.mode-compare.overlay .slot {
+  position: absolute;
+  inset: 4px;
+}
+body.mode-compare.overlay #slotB { z-index: 2; background: transparent; }
+body.mode-compare.overlay #slotB .screen video {
+  background: transparent;
+  opacity: var(--overlay-opacity, 0.5);
+}
+body.mode-compare.overlay #slotA .btn-reset-view { display: none; }
+
+.overlay-row { gap: 8px; }
+.overlay-row[hidden] { display: none; }
+.overlay-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.overlay-slider {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+.overlay-value {
+  min-width: 38px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.btn.btn-move {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.btn.btn-move.on { background: #164a2a; color: var(--ok); }
+
+/* ---- 大きい画面（タブレットなど）：画面下の操作を中央にまとめる ---- */
+#controls > .debug,
+#controls > .section,
+#controls > .row,
+#prepControls > .row,
+#prepControls > .guide {
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ---- 高さの低い縦持ちスマホ：操作を少し詰める ---- */
+@media (orientation: portrait) and (max-height: 700px) {
+  #controls .debug { line-height: 1.25; }
+  .bar { height: 46px; }
+  .bar-handles { top: 20px; height: 26px; }
+  .bar-mark { height: 26px; line-height: 26px; font-size: 20px; }
+  .section-info { min-height: 20px; }
+  .btn-tool, .btn-speed { height: 38px; }
+  .btn-frame { height: 54px; }
+  #controls .btn-play { height: 54px; }
+  .prep { padding-bottom: 2px; }
+  .start-info { margin-top: 0; }
+  .btn-step, .btn-start { height: 40px; }
+}
+
 .message {
   flex: none;
   margin: 0;
@@ -463,7 +528,7 @@ footer {
 }
 .message:empty { display: none; }
 
-/* ---- 横持ち：左右に並べる（簡易版。本格的な配置は段階5で） ---- */
+/* ---- 横持ち：左右に並べる。比較画面は動画が左、操作が右の列 ---- */
 @media (orientation: landscape) {
   #videos { flex-direction: row; }
   .slot-bar { padding: 2px 6px; }
@@ -494,11 +559,14 @@ footer {
     justify-content: flex-end;
     flex-wrap: nowrap;
     gap: 0;
-    width: 320px;
+    width: clamp(320px, 30vw, 380px);
     padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
     overflow-y: auto;
   }
+  #controls > .debug, #controls > .section, #controls > .row { max-width: none; margin-left: 0; margin-right: 0; }
   #controls .row { margin: 3px 0; }
+  #controls .overlay-slider { height: 26px; }
+  #controls .btn-move { height: 26px; }
   #controls .btn { height: 44px; }
   #controls .btn-tiny { height: 20px; }
   #controls .btn-tool { height: 36px; font-size: 11px; }
