@@ -491,6 +491,43 @@ body.mode-compare.overlay #slotA .btn-reset-view { display: none; }
 }
 .btn.btn-move.on { background: #164a2a; color: var(--ok); }
 
+/* ---- 並び方の切り替えボタン（縦向きのときだけ表示） ---- */
+.btn.btn-layout {
+  flex: none;
+  min-width: 0;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.btn.btn-tool.btn-layout { width: 46px; height: 44px; font-size: 11px; }
+.btn.btn-layout.on { background: #164a2a; color: var(--ok); }
+@media (orientation: landscape) {
+  .portrait-only { display: none !important; }
+}
+
+/* ---- 縦向きのまま左右に並べる（並び：左右）。1本の幅が半分になるので準備画面を詰め直す ---- */
+@media (orientation: portrait) {
+  body.layout-lr #videos { flex-direction: row; }
+  body.layout-lr .slot-bar { flex-wrap: wrap; gap: 4px; padding: 4px; }
+  body.layout-lr .pick { flex: 1 1 100%; text-align: center; padding: 7px 4px; font-size: 12px; }
+  body.layout-lr .name { display: none; }
+  body.layout-lr .btn.btn-mini { flex: 1 1 0; height: 30px; padding: 0 2px; font-size: 11px; }
+  body.layout-lr .prep { padding: 2px 4px 4px; }
+  body.layout-lr .prep-row { flex-wrap: wrap; gap: 4px; }
+  body.layout-lr .step-back { order: 1; }
+  body.layout-lr .step-fwd { order: 2; }
+  body.layout-lr .time { order: 3; }
+  body.layout-lr .set-start { order: 4; }
+  /* 1行目：◀1コマ・1コマ▶、2行目：秒数・ここを開始点に（それぞれ半分ずつの幅） */
+  body.layout-lr .btn-step { flex: 1 1 calc(50% - 2px); height: 40px; padding: 0 2px; font-size: 13px; }
+  body.layout-lr .time { flex: 1 1 calc(50% - 2px); font-size: 13px; }
+  body.layout-lr .btn-start { flex: 1 1 calc(50% - 2px); height: 40px; }
+  body.layout-lr .start-info { font-size: 11px; }
+  body.layout-lr .btn.btn-reset-view { height: 26px; padding: 0 8px; font-size: 11px; }
+}
+
 /* ---- 大きい画面（タブレットなど）：画面下の操作を中央にまとめる ---- */
 #controls > .debug,
 #controls > .section,

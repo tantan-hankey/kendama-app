@@ -56,6 +56,7 @@ const overlayRow = $('overlayRow');
 const overlayOpacityEl = $('overlayOpacity');
 const overlayOpacityLabel = $('overlayOpacityLabel');
 const btnMoveTarget = $('btnMoveTarget');
+const layoutButtons = [...document.querySelectorAll('.btn-layout')]; // 並び方の切り替え（準備・比較の2か所）
 const bar = $('bar');
 const barHead = $('barHead');
 const barLoop = $('barLoop');
@@ -100,6 +101,7 @@ let overlayOn = false;           // 自分の上にお手本を重ねる
 let overlayOpacity = 0.5;        // お手本の濃さ（0〜1）
 let overlayMoveBoth = false;     // 重ねているとき、指で2本いっしょに動かす（false＝お手本だけ）
 let slotsMade = false;           // 2本の欄を作り終えたか
+let layoutLR = false;            // 縦向きのとき左右に並べる（false＝上下）。横向きではいつも左右
 
 function makeSlot(id) {
   const root = $(id);
@@ -955,6 +957,22 @@ btnMoveTarget.addEventListener('click', () => {
   updateOverlayUI();
 });
 
+// ---- 並び方（縦向きのとき 上下 ⇔ 左右）。見た目だけの切り替え。横向きではボタンを隠し、いつも左右 ----
+function updateLayoutUI() {
+  document.body.classList.toggle('layout-lr', layoutLR);
+  for (const b of layoutButtons) {
+    b.innerHTML = '並び<br>' + (layoutLR ? '左右' : '上下');
+    b.classList.toggle('on', layoutLR);
+  }
+}
+
+for (const b of layoutButtons) {
+  b.addEventListener('click', () => {
+    layoutLR = !layoutLR;
+    updateLayoutUI();
+  });
+}
+
 // ---- 比較モードの表示更新 ----
 function fmtSec(x, digits) {
   return (x < -0.0005 ? '−' : '') + Math.abs(x).toFixed(digits);
@@ -1148,3 +1166,4 @@ updatePrepUI(A);
 updatePrepUI(B);
 updateButtons();
 updateOverlayUI();
+updateLayoutUI();
