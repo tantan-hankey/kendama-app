@@ -1,16 +1,18 @@
 'use strict';
 
 /* =====================================================================
- * けん玉 動画比較アプリ － 2. 準備モード
- * 準備モード：動画ごとにシークバーとコマ送りで技の始まりを探し、開始点を決める
- * 比較モード（仮）：2本の開始点をそろえて同時に再生・一時停止・速度変更
- * 上（A）を基準（マスター）にして、下（B）のズレを一定間隔で補正する。
+ * けん玉 動画比較アプリ
+ * 準備モード：動画ごとにシークバーとコマ送りで技の始まりを探し、開始点を決める。左右反転・音
+ * 比較モード：2本の開始点をそろえて同時に再生・コマ送り・速度変更・ループ
+ * 両モード共通：動画ごとに2本指で拡大縮小、1本指で表示位置の移動
+ * 自分の動画（A）を基準（マスター）にして、お手本（B）のズレを一定間隔で補正する。
+ * 画面の並びはお手本が先（上・左）、自分が後（下・右）。
  * ===================================================================== */
 
 // ---- 調整しやすい定数 ----
 const FRAME = 1 / 60;            // 1コマの長さ（秒）。ズレ表示の「コマ」の単位と、コマ数が調べられなかったときに使う
 const FPS_CHOICES = [24, 25, 30, 50, 60, 120, 240]; // 調べたコマ数をこの中の一番近い値にそろえる
-const DETECT_FRAMES = 8;         // コマ数を調べるときに数えるコマの数
+const DETECT_FRAMES = 12;        // コマ数を調べるときに数えるコマの数
 const DETECT_MAX_MS = 1500;      // コマ数を調べる最大時間
 const SPEED_MIN = 1;             // 速度は「0.1倍」単位の整数で持つ（1 = 0.1倍）
 const SPEED_MAX = 10;            // 10 = 1.0倍
@@ -26,6 +28,10 @@ const HOLD_DELAY_MS = 400;       // 「1コマ」ボタンをこれ以上押し�
 const HOLD_REPEAT_MS = 100;      // 連続で動かすときの間隔（0.1秒ごとに1コマ）
 const END_EPS = 0.001;           // 区間の終わりに来たとみなす余裕（秒）
 const UI_REFRESH_MS = 100;       // シークバーや秒数の表示を書き換える間隔
+const ZOOM_MIN = 0.5;            // 拡大縮小の範囲
+const ZOOM_MAX = 5;
+const PAN_KEEP = 0.25;           // 動画を動かしても、枠と最低この割合は重なるようにする
+const WHEEL_ZOOM_RATE = 0.0015;  // マウスホイールでの拡大縮小の強さ
 // 実際に画面に出ているコマの時刻が分かるか（Chrome の requestVideoFrameCallback）
 const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
@@ -100,6 +106,15 @@ function makeSlot(id) {
     setStartBtn: q('.set-start'),
     startInfo: q('.start-info'),
     startMark: q('.start-mark'),
+    screen: q('.screen'),
+    flipBtn: q('.btn-flip'),
+    soundBtn: q('.btn-sound'),
+    resetViewBtn: q('.btn-reset-view'),
+    zoom: 1,            // 拡大率
+    panX: 0,            // 表示位置の移動量（px）
+    panY: 0,
+    flip: false,        // 左右反転
+    muted: true,        // 音なし（初期は消音）
     url: null,
     ready: false,
     start: null,        // 開始点（秒）。未設定は null
@@ -149,12 +164,151 @@ function makeSlot(id) {
     updateButtons();
   });
 
+  // 左右反転
+  slot.flipBtn.addEventListener('click', () => {
+    slot.flip = !slot.flip;
+    applyView(slot);
+    updateSlotButtons(slot);
+  });
+  // 音の ON / OFF
+  slot.soundBtn.addEventListener('click', () => {
+    slot.muted = !slot.muted;
+    v.muted = slot.muted;
+    updateSlotButtons(slot);
+  });
+  // 拡大・移動を元に戻す（左右反転はそのまま）
+  slot.resetViewBtn.addEventListener('click', () => {
+    slot.zoom = 1;
+    slot.panX = slot.panY = 0;
+    applyView(slot);
+  });
+
+  setupViewGestures(slot);
   watchFrames(slot);
   return slot;
 }
 
-const A = makeSlot('slotA'); // 上：自分（基準）
-const B = makeSlot('slotB'); // 下：お手本
+const A = makeSlot('slotA'); // 自分（基準）。画面では後（下・右）
+const B = makeSlot('slotB'); // お手本。画面では先（上・左）
+
+// ---- 拡大縮小・表示位置の移動・左右反転 ----
+// 動画の表示を、拡大率・移動量・反転に合わせて変える（再生には一切触らない）
+function applyView(slot) {
+  slot.video.style.transform =
+    'translate(' + slot.panX + 'px, ' + slot.panY + 'px) scale(' + slot.zoom + ') scaleX(' + (slot.flip ? -1 : 1) + ')';
+  const changed = Math.abs(slot.zoom - 1) > 0.01 || Math.abs(slot.panX) > 1 || Math.abs(slot.panY) > 1;
+  slot.resetViewBtn.hidden = !changed;
+}
+
+// 動画が枠の外へ行きすぎないよう、移動量を収める
+function clampPan(slot) {
+  const w = slot.screen.clientWidth;
+  const h = slot.screen.clientHeight;
+  const z = slot.zoom;
+  const maxX = Math.max(0, (z * w + w) / 2 - PAN_KEEP * Math.min(z * w, w));
+  const maxY = Math.max(0, (z * h + h) / 2 - PAN_KEEP * Math.min(z * h, h));
+  slot.panX = Math.max(-maxX, Math.min(maxX, slot.panX));
+  slot.panY = Math.max(-maxY, Math.min(maxY, slot.panY));
+}
+
+// 枠の中心から見た指の位置
+function fromCenter(slot, x, y) {
+  const r = slot.screen.getBoundingClientRect();
+  return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) };
+}
+
+// 指1本で移動、指2本でピンチ（指の真ん中にある部分が指の下に留まる）。マウスホイールでも拡大縮小
+function setupViewGestures(slot) {
+  const el = slot.screen;
+  const pts = new Map(); // 触れている指：pointerId → {x, y}
+  let g = null;          // 今の操作の始まりの状態
+
+  const begin = () => {
+    const list = [...pts.values()];
+    if (list.length >= 2) {
+      const [p, q] = list;
+      const m = fromCenter(slot, (p.x + q.x) / 2, (p.y + q.y) / 2);
+      g = {
+        type: 'pinch',
+        dist: Math.max(1, Math.hypot(p.x - q.x, p.y - q.y)),
+        zoom: slot.zoom,
+        // 指の真ん中にある「動画の中の点」（拡大前の座標）
+        cx: (m.x - slot.panX) / slot.zoom,
+        cy: (m.y - slot.panY) / slot.zoom,
+      };
+    } else if (list.length === 1) {
+      g = { type: 'pan', x: list[0].x, y: list[0].y, panX: slot.panX, panY: slot.panY };
+    } else {
+      g = null;
+    }
+  };
+
+  el.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;           // 「元に戻す」ボタンはそのまま押せるように
+    if (!slot.root.classList.contains('loaded')) return;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* 何もしない */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    begin();
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!g) return;
+    if (g.type === 'pinch' && pts.size >= 2) {
+      const [p, q] = [...pts.values()];
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, g.zoom * d / g.dist));
+      const m = fromCenter(slot, (p.x + q.x) / 2, (p.y + q.y) / 2);
+      slot.zoom = z;
+      slot.panX = m.x - z * g.cx;
+      slot.panY = m.y - z * g.cy;
+    } else if (g.type === 'pan') {
+      const p = pts.get(e.pointerId);
+      slot.panX = g.panX + (p.x - g.x);
+      slot.panY = g.panY + (p.y - g.y);
+    }
+    clampPan(slot);
+    applyView(slot);
+  });
+
+  const end = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    begin(); // 2本→1本になったら、残った指でそのまま移動を続ける
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  el.addEventListener('wheel', (e) => {
+    if (!slot.root.classList.contains('loaded')) return;
+    e.preventDefault();
+    const m = fromCenter(slot, e.clientX, e.clientY);
+    const cx = (m.x - slot.panX) / slot.zoom;
+    const cy = (m.y - slot.panY) / slot.zoom;
+    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, slot.zoom * Math.exp(-e.deltaY * WHEEL_ZOOM_RATE)));
+    slot.zoom = z;
+    slot.panX = m.x - z * cx;
+    slot.panY = m.y - z * cy;
+    clampPan(slot);
+    applyView(slot);
+  }, { passive: false });
+}
+
+// 画面の向きが変わって枠の大きさが変わったら、移動量を収め直す
+window.addEventListener('resize', () => {
+  for (const s of [A, B]) { clampPan(s); applyView(s); }
+});
+
+// 反転・音ボタンの表示
+function updateSlotButtons(slot) {
+  slot.flipBtn.disabled = !slot.ready;
+  slot.soundBtn.disabled = !slot.ready;
+  slot.flipBtn.classList.toggle('on', slot.flip);
+  slot.soundBtn.classList.toggle('on', !slot.muted);
+  slot.soundBtn.textContent = slot.muted ? '🔇 音なし' : '🔊 音あり';
+}
 
 // ---- 動画の読み込み ----
 function loadFile(slot) {
@@ -172,6 +326,14 @@ function loadFile(slot) {
   slot.fps = null;
   // 比較画面の始まり・終わり・ループ範囲は初期値に戻す
   viewStart = viewEnd = loopIn = loopOut = null;
+  // この動画の拡大・移動・反転・音も初期状態に戻す
+  slot.zoom = 1;
+  slot.panX = slot.panY = 0;
+  slot.flip = false;
+  slot.muted = true;
+  slot.video.muted = true;
+  applyView(slot);
+  updateSlotButtons(slot);
   slot.url = URL.createObjectURL(file);
   slot.nameEl.textContent = file.name;
   slot.root.classList.remove('loaded');
@@ -191,6 +353,7 @@ function loadFile(slot) {
     slot.video.playbackRate = speed / 10;
     resetStats();
     updatePrepUI(slot);
+    updateSlotButtons(slot);
     updateButtons();
   }, { once: true });
 
@@ -266,6 +429,7 @@ function detectFrameRate(slot) {
       clearTimeout(timer);
       v.removeEventListener('ended', finish);
       v.pause();
+      v.muted = slot.muted; // 調べ終わったら音の設定を戻す
       v.currentTime = 0;
       const deltas = [];
       for (let i = 1; i < times.length; i++) {
@@ -273,9 +437,10 @@ function detectFrameRate(slot) {
         if (d > 0.001) deltas.push(d);
       }
       if (deltas.length >= 3) {
+        // スマホが重くてコマが飛ぶと間隔が2倍になるので、真ん中ではなく短い方から1/4の値を使う
         deltas.sort((x, y) => x - y);
-        const median = deltas[Math.floor(deltas.length / 2)];
-        const raw = 1 / median;
+        const typical = deltas[Math.floor(deltas.length / 4)];
+        const raw = 1 / typical;
         const fps = FPS_CHOICES.reduce((best, f) => (Math.abs(f - raw) < Math.abs(best - raw) ? f : best));
         slot.fps = fps;
         slot.frame = 1 / fps;
@@ -291,6 +456,7 @@ function detectFrameRate(slot) {
     const timer = setTimeout(finish, DETECT_MAX_MS);
     v.addEventListener('ended', finish);
     v.playbackRate = 1;
+    v.muted = true; // 調べるための一瞬の再生は、必ず音なしで
     v.requestVideoFrameCallback(onFrame);
     const p = v.play();
     if (p && p.catch) p.catch(finish);
@@ -390,7 +556,7 @@ function elapsed(slot) {
   return slot.video.currentTime - slot.start;
 }
 
-// 今の位置（開始点からの経過時間）。上の動画が基準。移動中なら行き先で数える
+// 今の位置（開始点からの経過時間）。自分の動画が基準。移動中なら行き先で数える
 function comparePos() {
   return intendedTime(A) - A.start;
 }
@@ -552,7 +718,7 @@ btnRewind.addEventListener('click', () => {
   updateDebug();
 });
 
-// ---- 連動コマ送り（上の動画の1コマ単位で2本同時に） ----
+// ---- 連動コマ送り（自分の動画の1コマ単位で2本同時に） ----
 function stepBoth(dir) {
   if (!bothStartsSet()) return;
   if (playing) pauseBoth();
