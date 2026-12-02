@@ -127,8 +127,9 @@ function makeSlot(id) {
   });
 
   // コマ送り
-  slot.stepBack.addEventListener('click', () => stepFrame(slot, -1));
-  slot.stepFwd.addEventListener('click', () => stepFrame(slot, +1));
+  // （押し続けると連続で動く）
+  setupHold(slot.stepBack, () => stepFrame(slot, -1));
+  setupHold(slot.stepFwd, () => stepFrame(slot, +1));
 
   // 開始点を決める
   slot.setStartBtn.addEventListener('click', () => {
@@ -515,8 +516,8 @@ function stepBoth(dir) {
   seekBothTo((idx + dir + 0.5) * f - A.start);
 }
 
-// 押した瞬間に1コマ。押し続けると連続で動かす
-function setupHold(btn, dir) {
+// 押した瞬間に1回 action。押し続けると連続で action（準備・比較の「1コマ」ボタンで共通）
+function setupHold(btn, action) {
   let delayTimer = null;
   let repeatTimer = null;
   const stop = () => {
@@ -527,16 +528,16 @@ function setupHold(btn, dir) {
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     stop();
-    stepBoth(dir);
+    action();
     delayTimer = setTimeout(() => {
-      repeatTimer = setInterval(() => stepBoth(dir), HOLD_REPEAT_MS);
+      repeatTimer = setInterval(action, HOLD_REPEAT_MS);
     }, HOLD_DELAY_MS);
   });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, stop);
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
-setupHold(btnStepBack, -1);
-setupHold(btnStepFwd, +1);
+setupHold(btnStepBack, () => stepBoth(-1));
+setupHold(btnStepFwd, () => stepBoth(+1));
 
 // ---- 区間シークバー ----
 sectionSeek.addEventListener('pointerdown', () => {
