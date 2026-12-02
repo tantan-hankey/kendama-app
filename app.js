@@ -137,6 +137,7 @@ function makeSlot(id) {
     pendingSeek: null,  // 移動中に来た次の行き先（最後の1件だけ）
     dragging: false,    // シークバーを指で動かしている最中
     shownTime: 0,       // 実際に画面に出ているコマの時刻（分かる場合）
+    key: null,          // 設定の記録に使う、この動画の名札（ファイル名＋サイズ＋長さ）
   };
   const v = slot.video;
 
@@ -389,6 +390,7 @@ function loadFile(slot) {
 
   const loadId = ++slot.loadId;
   slot.ready = false;
+  slot.key = null; // 前の動画の記録に、初期状態を上書きしないように
   slot.start = null;
   slot.seekTarget = null;
   slot.pendingSeek = null;
@@ -422,6 +424,8 @@ function loadFile(slot) {
     slot.ready = true;
     slot.video.playbackRate = speed / 10;
     resetStats();
+    // 同じ動画（ファイル名＋サイズ＋長さ）を前にも使っていたら、そのときの設定に戻す
+    restoreSettings(slot, videoKey(file, slot.video.duration));
     updatePrepUI(slot);
     updateSlotButtons(slot);
     updateButtons();
@@ -1159,7 +1163,159 @@ btnDebug.addEventListener('click', () => {
   updateDebug();
 });
 
+// ---- 設定の記録と復元 ----
+// このスマホのブラウザの中（localStorage）にだけ記録する。動画そのものは保存しない。
+// ・動画ごと：開始点・拡大率・表示位置・左右反転・音、それに最後に使った速度・重ねる（ON/OFF・濃さ・動かす対象）
+// ・2本の組み合わせごと：上の速度・重ねるに加えて、始まり／終わり／ループ範囲・ループ ON/OFF
+//   （始まりなどは2本の開始点からの時間なので、同じ組み合わせのときだけ戻す）
+// ・アプリ全体：並び方（上下／左右）
+const STORE_KEY = 'kendama-settings-v1';
+const STORE_MAX = 50;            // 覚えておく動画・組み合わせの数（古いものから忘れる）
+const SAVE_INTERVAL_MS = 1000;   // 変わっていたら記録する間隔
+const RESTORE_MESSAGE_MS = 4000;
+
+function emptyStore() {
+  return { layoutLR: false, videos: {}, pairs: {} };
+}
+
+function readStore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (s && typeof s === 'object') {
+      const obj = (x) => (x && typeof x === 'object' ? x : {});
+      return { layoutLR: s.layoutLR === true, videos: obj(s.videos), pairs: obj(s.pairs) };
+    }
+  } catch (e) { /* 読めなければ記録なしとして始める */ }
+  return emptyStore();
+}
+
+function writeStore() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
+  } catch (e) { /* 記録できなくてもアプリはそのまま使える */ }
+}
+
+const store = readStore();
+let lastSavedSig = '';
+
+// 動画の名札：ファイル名＋サイズ＋長さ（1/1000秒単位）
+function videoKey(file, duration) {
+  return file.name + '|' + file.size + '|' + Math.round((duration || 0) * 1000);
+}
+function pairKey() {
+  return A.key && B.key ? A.key + '||' + B.key : null; // 自分＋お手本の順
+}
+
+// 記録から読んだ値を、正しい範囲の数に直す（おかしな値なら def）
+function numIn(x, lo, hi, def) {
+  return typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : def;
+}
+function numOrNull(x) {
+  return typeof x === 'number' && Number.isFinite(x) ? x : null;
+}
+
+function sharedSettings() {
+  return { speed, overlayOn, overlayOpacity, overlayMoveBoth };
+}
+function slotSettings(slot) {
+  return { start: slot.start, zoom: slot.zoom, panX: slot.panX, panY: slot.panY, flip: slot.flip, muted: slot.muted };
+}
+function rangeSettings() {
+  return { viewStart, viewEnd, loopIn, loopOut, loopOn };
+}
+
+// 速度・重ねるの設定を戻す
+function applySharedSettings(r) {
+  speed = Math.round(numIn(r.speed, SPEED_MIN, SPEED_MAX, speed));
+  overlayOn = typeof r.overlayOn === 'boolean' ? r.overlayOn : overlayOn;
+  overlayOpacity = numIn(r.overlayOpacity, 0, 1, overlayOpacity);
+  overlayMoveBoth = typeof r.overlayMoveBoth === 'boolean' ? r.overlayMoveBoth : overlayMoveBoth;
+  applySpeed();
+  updateOverlayUI();
+}
+
+// 動画を読み込み終えたときに呼ぶ。前の記録があれば、その動画の設定を戻す
+function restoreSettings(slot, key) {
+  const rec = store.videos[key];
+  let restored = false;
+  if (rec && typeof rec === 'object') {
+    const d = slot.video.duration;
+    const start = numOrNull(rec.start);
+    slot.start = start !== null && start >= 0 && start <= d ? start : null;
+    slot.zoom = numIn(rec.zoom, ZOOM_MIN, ZOOM_MAX, 1);
+    slot.panX = numIn(rec.panX, -10, 10, 0);
+    slot.panY = numIn(rec.panY, -10, 10, 0);
+    slot.flip = rec.flip === true;
+    slot.muted = rec.muted !== false;
+    slot.video.muted = slot.muted;
+    clampPan(slot);
+    applyView(slot);
+    updateSlotButtons(slot);
+    if (slot.start !== null) requestSeek(slot, slot.start); // 開始点の映像を見せる
+    restored = slot.start !== null || viewChanged(slot) || slot.flip || !slot.muted;
+  }
+  slot.key = key; // ここから先の変更をこの動画の記録に書く
+
+  // 2本そろったら、速度・重ねる・始まり／終わり／ループを戻す
+  if (bothReady() && A.key && B.key) {
+    const pair = store.pairs[pairKey()];
+    if (pair && typeof pair === 'object') {
+      applySharedSettings(pair);
+      viewStart = numOrNull(pair.viewStart);
+      viewEnd = numOrNull(pair.viewEnd);
+      loopIn = numOrNull(pair.loopIn);
+      loopOut = numOrNull(pair.loopOut);
+      loopOn = pair.loopOn === true;
+      restored = true;
+    } else {
+      // 初めての組み合わせ：2本の記録のうち新しい方の速度・重ねるを使う
+      const recs = [store.videos[A.key], store.videos[B.key]].filter((r) => r && typeof r === 'object');
+      recs.sort((x, y) => (y.t || 0) - (x.t || 0));
+      if (recs.length) applySharedSettings(recs[0]);
+    }
+  }
+  if (restored) showMessage('前回の設定に戻しました', RESTORE_MESSAGE_MS);
+}
+
+// 古い記録から忘れて、STORE_MAX 件に収める
+function trimRecords(map) {
+  const keys = Object.keys(map);
+  if (keys.length <= STORE_MAX) return;
+  const time = (k) => (map[k] && typeof map[k].t === 'number' ? map[k].t : 0);
+  keys.sort((x, y) => time(y) - time(x));
+  for (const k of keys.slice(STORE_MAX)) delete map[k];
+}
+
+// 今の設定が前回記録したときから変わっていたら記録する
+function saveSettings() {
+  const shared = sharedSettings();
+  const items = [];
+  for (const s of [A, B]) {
+    if (s.ready && s.key) items.push(['videos', s.key, Object.assign(slotSettings(s), shared)]);
+  }
+  const pk = pairKey();
+  if (pk && bothReady()) items.push(['pairs', pk, Object.assign(rangeSettings(), shared)]);
+  const sig = JSON.stringify([layoutLR, items]);
+  if (sig === lastSavedSig) return;
+  lastSavedSig = sig;
+  const now = Date.now();
+  store.layoutLR = layoutLR;
+  for (const [kind, key, rec] of items) {
+    rec.t = now;
+    store[kind][key] = rec;
+  }
+  trimRecords(store.videos);
+  trimRecords(store.pairs);
+  writeStore();
+}
+
+setInterval(saveSettings, SAVE_INTERVAL_MS);
+// アプリを閉じる・別のアプリに切り替えるときにも記録する
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveSettings(); });
+window.addEventListener('pagehide', saveSettings);
+
 // ---- 初期表示 ----
+layoutLR = store.layoutLR; // 前回の並び方
 setMode('prep');
 applySpeed();
 updatePrepUI(A);
