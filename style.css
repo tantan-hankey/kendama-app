@@ -36,6 +36,14 @@ body {
 body.mode-prep .compare-only,
 body.mode-compare .prep-only { display: none !important; }
 
+/* 動画1本だけで比較：使わない欄と、2本のときだけ意味のあるもの（ズレ表示・重ねる・並び）を隠す */
+body.mode-compare .slot.unused,
+body.mode-compare.solo #debug,
+body.mode-compare.solo .debug-toggles,
+body.mode-compare.solo #btnOverlay,
+body.mode-compare.solo #overlayRow,
+body.mode-compare.solo .btn-layout { display: none !important; }
+
 /* ---- 動画エリア（縦持ち：上下に並べる） ---- */
 #videos {
   flex: 1;
