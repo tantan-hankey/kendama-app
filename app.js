@@ -102,6 +102,10 @@ let overlayOpacity = 0.5;        // お手本の濃さ（0〜1）
 let overlayMoveBoth = false;     // 重ねているとき、指で2本いっしょに動かす（false＝お手本だけ）
 let slotsMade = false;           // 2本の欄を作り終えたか
 let layoutLR = false;            // 縦向きのとき左右に並べる（false＝上下）。横向きではいつも左右
+// 比較画面で使う動画：M＝基準、F＝合わせる方（動画1本だけのときは null）。2本なら M＝自分、F＝お手本
+let M = null;
+let F = null;
+let solo = false;                // 動画1本だけで比較している
 
 function makeSlot(id) {
   const root = $(id);
@@ -129,7 +133,8 @@ function makeSlot(id) {
     muted: true,        // 音なし（初期は消音）
     url: null,
     ready: false,
-    start: null,        // 開始点（秒）。未設定は null
+    loading: false,     // 読み込み中（選んだが、まだ使えない）
+    start: null,       // 開始点（秒）。未設定は null
     frame: FRAME,       // この動画の1コマの長さ（秒）。読み込み時に自動で調べる
     fps: null,          // 調べた1秒あたりのコマ数（分からなければ null）
     loadId: 0,          // 選び直されたときに古い調査を無視するための番号
@@ -148,6 +153,7 @@ function makeSlot(id) {
   v.addEventListener('error', () => {
     if (!slot.url) return;
     slot.ready = false;
+    slot.loading = false;
     slot.root.classList.remove('loaded');
     showMessage('この動画は再生できない形式のようです。別の動画を選んでください。');
     updatePrepUI(slot);
@@ -206,6 +212,8 @@ function makeSlot(id) {
 const A = makeSlot('slotA'); // 自分（基準）。画面では後（下・右）
 const B = makeSlot('slotB'); // お手本。画面では先（上・左）
 slotsMade = true;
+M = A;
+F = B;
 
 // ---- 拡大縮小・表示位置の移動・左右反転 ----
 // 表示位置（panX / panY）は「枠の幅・高さに対する割合」で持つ。
@@ -238,7 +246,7 @@ function applyView(slot) {
 // 「元に戻す」は拡大・移動しているときだけ表示。重ねて「2本」のときは、お手本の欄のボタンで2本分
 function updateResetButtons() {
   if (!slotsMade) return; // 2本の欄を作っている途中
-  const both = overlayOn && overlayMoveBoth;
+  const both = overlayOn && !solo && overlayMoveBoth;
   A.resetViewBtn.hidden = !viewChanged(A);
   B.resetViewBtn.hidden = !(viewChanged(B) || (both && viewChanged(A)));
 }
@@ -261,7 +269,7 @@ function fromCenter(slot, x, y) {
 
 // 指で動かす動画：ふつうはその動画だけ。比較画面で重ねて「動かす：2本」のときは、お手本と自分の2本
 function gestureTargets(slot) {
-  if (mode === 'compare' && overlayOn && overlayMoveBoth && slot === B) return [B, A];
+  if (mode === 'compare' && overlayOn && !solo && overlayMoveBoth && slot === B) return [B, A];
   return [slot];
 }
 
@@ -390,6 +398,7 @@ function loadFile(slot) {
 
   const loadId = ++slot.loadId;
   slot.ready = false;
+  slot.loading = true;
   slot.key = null; // 前の動画の記録に、初期状態を上書きしないように
   slot.start = null;
   slot.seekTarget = null;
@@ -422,6 +431,7 @@ function loadFile(slot) {
     if (loadId !== slot.loadId) return; // 調べている間に別の動画が選ばれた
     slot.root.classList.remove('detecting');
     slot.ready = true;
+    slot.loading = false;
     slot.video.playbackRate = speed / 10;
     resetStats();
     // 同じ動画（ファイル名＋サイズ＋長さ）を前にも使っていたら、そのときの設定に戻す
@@ -441,6 +451,28 @@ function bothReady() {
 
 function bothStartsSet() {
   return bothReady() && A.start !== null && B.start !== null;
+}
+
+// 動画が1本だけ（もう片方は空で、読み込み中でもない）なら、その欄。そうでなければ null
+function soloSlot() {
+  if (A.ready && !B.ready && !B.loading) return A;
+  if (B.ready && !A.ready && !A.loading) return B;
+  return null;
+}
+
+// 比較画面へ進める・比較画面の操作ができる：2本とも開始点が決まっている、または動画1本だけ
+function canCompare() {
+  return bothStartsSet() || soloSlot() !== null;
+}
+
+// 開始点（決めていない1本のときは動画の最初）
+function st(slot) {
+  return slot.start === null ? 0 : slot.start;
+}
+
+// 比較画面で使っている動画
+function activeSlots() {
+  return F ? [M, F] : [M];
 }
 
 // ms を指定すると、その時間がたったらメッセージを消す
@@ -585,15 +617,17 @@ function updatePrepUI(slot) {
 }
 
 function updateButtons() {
-  btnToCompare.disabled = !bothStartsSet();
-  if (!bothReady()) {
-    prepGuide.textContent = '2本の動画を選んでください';
+  btnToCompare.disabled = !canCompare();
+  if (soloSlot()) {
+    prepGuide.textContent = '1本だけで比較へ進めます（2本選ぶと見比べられます）';
+  } else if (!bothReady()) {
+    prepGuide.textContent = '動画を選んでください（1本だけでも使えます）';
   } else if (!bothStartsSet()) {
     prepGuide.textContent = 'それぞれ技の始まりで「ここを開始点に」を押してください';
   } else {
     prepGuide.textContent = '開始点が決まりました。比較へ進めます';
   }
-  btnPlay.disabled = !bothStartsSet();
+  btnPlay.disabled = !canCompare();
   btnPlay.textContent = playing ? '❚❚ 一時停止' : '▶ 再生';
 }
 
@@ -605,7 +639,16 @@ function setMode(m) {
 }
 
 btnToCompare.addEventListener('click', () => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
+  // 2本なら 自分が基準・お手本を合わせる。1本ならその1本だけ
+  const one = bothStartsSet() ? null : soloSlot();
+  solo = one !== null;
+  M = solo ? one : A;
+  F = solo ? null : B;
+  document.body.classList.toggle('solo', solo);
+  for (const s of [A, B]) s.root.classList.toggle('unused', !activeSlots().includes(s));
+  if (solo) restoreSoloRange();
+  updateOverlayUI();
   setMode('compare');
   seekBothTo(0);
   resetStats();
@@ -617,9 +660,8 @@ btnToCompare.addEventListener('click', () => {
 btnToPrep.addEventListener('click', () => {
   if (playing) pauseBoth();
   setMode('prep');
-  // 2本とも開始点の位置に表示する
-  requestSeek(A, A.start);
-  requestSeek(B, B.start);
+  // 開始点の位置に表示する（開始点を決めていない1本のときは、今の位置のまま）
+  for (const s of activeSlots()) if (s.start !== null) requestSeek(s, s.start);
   updatePrepUI(A);
   updatePrepUI(B);
   updateButtons();
@@ -627,24 +669,24 @@ btnToPrep.addEventListener('click', () => {
 
 // ---- 比較モード：開始点からの経過時間で2本をそろえる ----
 function elapsed(slot) {
-  return slot.video.currentTime - slot.start;
+  return slot.video.currentTime - st(slot);
 }
 
 // 今の位置（開始点からの経過時間）。自分の動画が基準。移動中なら行き先で数える
 function comparePos() {
-  return intendedTime(A) - A.start;
+  return intendedTime(M) - st(M);
 }
 
 // ---- 範囲（すべて開始点からの経過時間、2本共通） ----
 // 2本とも映像がある範囲：開始点より前は短い方の頭まで、後ろは短い方の終わりまで
 function fullMin() {
-  return -Math.min(A.start, B.start);
+  return -Math.min(...activeSlots().map(st));
 }
 function fullMax() {
-  return Math.max(0, Math.min(A.video.duration - A.start, B.video.duration - B.start));
+  return Math.max(0, Math.min(...activeSlots().map((s) => s.video.duration - st(s))));
 }
 function minGap() {
-  return 2 * A.frame; // ループ範囲・始まり〜終わりは最低2コマ
+  return 2 * M.frame; // ループ範囲・始まり〜終わりは最低2コマ
 }
 function clampNum(x, lo, hi) {
   return Math.max(lo, Math.min(hi, x));
@@ -668,8 +710,7 @@ function range() {
 function seekBothTo(e) {
   const r = range();
   e = clampNum(e, r.vs, r.ve);
-  requestSeek(A, A.start + e);
-  requestSeek(B, B.start + e);
+  for (const s of activeSlots()) requestSeek(s, st(s) + e);
   updateCompareUI();
 }
 
@@ -690,9 +731,10 @@ function waitSettled(slot) {
 }
 
 async function playBoth() {
-  if (!bothStartsSet() || playing) return;
+  if (!canCompare() || playing) return;
   playing = true;
   updateButtons();
+  const slots = activeSlots();
 
   // 再生を始める位置：ループ ON ならループ範囲の外にいたらループ始から、
   // ループ OFF なら終わり（または動画の最後）で止まっていたら始まりから
@@ -700,22 +742,23 @@ async function playBoth() {
   const pos = comparePos();
   if (loopOn) {
     if (pos < r.li - END_EPS || pos >= r.lo - END_EPS) seekBothTo(r.li);
-  } else if (A.video.ended || B.video.ended || pos >= r.ve - END_EPS) {
+  } else if (slots.some((s) => s.video.ended) || pos >= r.ve - END_EPS) {
     seekBothTo(r.vs);
   }
-  // 動き出す前に B を A と同じ経過時間にそろえる
-  const targetB = B.start + comparePos();
-  if (Math.abs(intendedTime(B) - targetB) > FRAME / 2) requestSeek(B, targetB);
+  // 動き出す前に、合わせる方（F）を基準（M）と同じ経過時間にそろえる
+  if (F) {
+    const targetF = st(F) + comparePos();
+    if (Math.abs(intendedTime(F) - targetF) > FRAME / 2) requestSeek(F, targetF);
+  }
   // 2本とも位置移動が終わってから同時に動かす（動き出しのズレを減らす）
-  await Promise.all([waitSettled(A), waitSettled(B)]);
+  await Promise.all(slots.map(waitSettled));
   if (!playing) return; // 待っている間に一時停止が押された
 
   applySpeed();
-  A.shownTime = A.video.currentTime;
-  B.shownTime = B.video.currentTime;
+  for (const s of slots) s.shownTime = s.video.currentTime;
   settleUntil = performance.now() + SETTLE_MS;
   try {
-    await Promise.all([A.video.play(), B.video.play()]);
+    await Promise.all(slots.map((s) => s.video.play()));
   } catch (e) {
     playing = false;
     A.video.pause();
@@ -771,9 +814,9 @@ function onReachEnd() {
 // 再生中、毎コマ「止まる場所に来たか」を確認する
 function checkSectionEnd() {
   if (!playing || restarting || mode !== 'compare') return;
-  if (A.video.seeking || B.video.seeking) return;
+  if (activeSlots().some((s) => s.video.seeking)) return;
   const r = range();
-  if (elapsed(A) >= (loopOn ? r.lo : r.ve) - END_EPS) onReachEnd();
+  if (elapsed(M) >=(loopOn ? r.lo : r.ve) - END_EPS) onReachEnd();
 }
 
 btnPlay.addEventListener('click', () => {
@@ -783,7 +826,7 @@ btnPlay.addEventListener('click', () => {
 
 // 「始まりへ」：ループ ON ならループ始、OFF なら始まりへ
 btnRewind.addEventListener('click', () => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   const r = range();
   const e = loopOn ? r.li : r.vs;
   if (playing) restartFrom(e);
@@ -794,11 +837,11 @@ btnRewind.addEventListener('click', () => {
 
 // ---- 連動コマ送り（自分の動画の1コマ単位で2本同時に） ----
 function stepBoth(dir) {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   if (playing) pauseBoth();
-  const f = A.frame;
-  const idx = Math.floor(intendedTime(A) / f + 1e-6);
-  seekBothTo((idx + dir + 0.5) * f - A.start);
+  const f = M.frame;
+  const idx = Math.floor(intendedTime(M) / f + 1e-6);
+  seekBothTo((idx + dir + 0.5) * f - st(M));
 }
 
 // 押した瞬間に1回 action。押し続けると連続で action（準備・比較の「1コマ」ボタンで共通）
@@ -854,7 +897,7 @@ function applyBarDrag(clientX) {
 }
 
 bar.addEventListener('pointerdown', (ev) => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   ev.preventDefault();
   if (playing) pauseBoth();
   try { bar.setPointerCapture(ev.pointerId); } catch (e) { /* 何もしない */ }
@@ -889,7 +932,7 @@ bar.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---- 始まり・終わり・ループ ----
 btnSetViewStart.addEventListener('click', () => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   const r = range();
   const pos = comparePos();
   if (pos > r.ve - minGap()) {
@@ -904,7 +947,7 @@ btnSetViewStart.addEventListener('click', () => {
 });
 
 btnSetViewEnd.addEventListener('click', () => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   const r = range();
   const pos = comparePos();
   if (pos < r.vs + minGap()) {
@@ -920,7 +963,7 @@ btnSetViewEnd.addEventListener('click', () => {
 
 // 全体を表示：2本とも映像がある範囲全部（開始点より前も）
 btnViewAll.addEventListener('click', () => {
-  if (!bothStartsSet()) return;
+  if (!canCompare()) return;
   viewStart = fullMin();
   viewEnd = fullMax();
   loopIn = loopOut = null;
@@ -934,7 +977,7 @@ btnLoop.addEventListener('click', () => {
 
 // ---- 重ねて表示（見た目だけの切り替え。再生・同期には触らない） ----
 function updateOverlayUI() {
-  document.body.classList.toggle('overlay', overlayOn);
+  document.body.classList.toggle('overlay', overlayOn && !solo); // 1本だけのときは重ねない
   document.body.style.setProperty('--overlay-opacity', String(overlayOpacity));
   overlayRow.hidden = !overlayOn;
   btnOverlay.innerHTML = '重ねる<br>' + (overlayOn ? 'ON' : 'OFF');
@@ -983,7 +1026,7 @@ function fmtSec(x, digits) {
 }
 
 function updateCompareUI() {
-  if (mode !== 'compare' || !bothStartsSet()) return;
+  if (mode !== 'compare' || !canCompare()) return;
   const r = range();
   const span = r.ve - r.vs || 1;
   const pct = (x) => (clampNum((x - r.vs) / span, 0, 1) * 100) + '%';
@@ -1037,6 +1080,7 @@ function stopSync() {
 function syncTick() {
   if (!playing) return;
   const base = speed / 10;
+  if (!F) return; // 動画1本だけ：合わせる相手がいない
   if (!syncOn) {
     B.video.playbackRate = base;
     return;
@@ -1086,7 +1130,7 @@ function watchFrames(slot) {
 // 開始点からの経過時間（再生中は画面に出ているコマ、止まっているときは currentTime で）
 function shownElapsed(slot) {
   const t = playing && HAS_RVFC ? slot.shownTime : slot.video.currentTime;
-  return t - slot.start;
+  return t - st(slot);
 }
 
 function resetStats() {
@@ -1273,8 +1317,24 @@ function restoreSettings(slot, key) {
       recs.sort((x, y) => (y.t || 0) - (x.t || 0));
       if (recs.length) applySharedSettings(recs[0]);
     }
+  } else if (rec && typeof rec === 'object') {
+    // 1本目：この動画の記録の速度・重ねるを戻す（2本目を読み込めば組み合わせの記録が優先）
+    applySharedSettings(rec);
   }
   if (restored) showMessage('前回の設定に戻しました', RESTORE_MESSAGE_MS);
+}
+
+// 1本だけで比較へ進んだとき、始まり等がまだ初期値なら、その動画の「1本用」の記録から戻す
+function restoreSoloRange() {
+  if (viewStart !== null || viewEnd !== null || loopIn !== null || loopOut !== null) return;
+  const rec = M.key && store.videos[M.key];
+  const r = rec && typeof rec === 'object' && rec.solo;
+  if (!r || typeof r !== 'object') return;
+  viewStart = numOrNull(r.viewStart);
+  viewEnd = numOrNull(r.viewEnd);
+  loopIn = numOrNull(r.loopIn);
+  loopOut = numOrNull(r.loopOut);
+  loopOn = r.loopOn === true;
 }
 
 // 古い記録から忘れて、STORE_MAX 件に収める
@@ -1291,7 +1351,13 @@ function saveSettings() {
   const shared = sharedSettings();
   const items = [];
   for (const s of [A, B]) {
-    if (s.ready && s.key) items.push(['videos', s.key, Object.assign(slotSettings(s), shared)]);
+    if (!s.ready || !s.key) continue;
+    const rec = Object.assign(slotSettings(s), shared);
+    // 1本用の始まり／終わり／ループ：1本で比較しているときだけ書き、ほかのときは前の値を残す
+    const old = store.videos[s.key];
+    if (mode === 'compare' && solo && s === M) rec.solo = rangeSettings();
+    else if (old && typeof old === 'object' && old.solo) rec.solo = old.solo;
+    items.push(['videos', s.key, rec]);
   }
   const pk = pairKey();
   if (pk && bothReady()) items.push(['pairs', pk, Object.assign(rangeSettings(), shared)]);
