@@ -37,7 +37,7 @@
 
 # --- 例外：アプリのアイコンだけは許可（icons フォルダの icon-*.png） ---
 !/icons/icon-*.png
-!/v2/android/app/src/main/res/mipmap-*/ic_launcher.png
+!/v2/icons/icon-*.png
 
 # --- パソコンが自動で作るファイル ---
 .DS_Store
