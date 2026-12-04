@@ -145,23 +145,6 @@ body.mode-compare.solo .btn-layout { display: none !important; }
 .btn.btn-mini.on { background: #164a2a; color: var(--ok); }
 .pick-camera { background: #2a6b3a; }
 .slot-bar { gap: 6px; }
-/* 撮影した動画の保存ボタン：動画の左上に目立つように出す（準備画面だけ） */
-.btn.btn-save {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 2;
-  min-width: 0;
-  height: 34px;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: bold;
-  border-radius: 17px;
-  background: #b86a00;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-}
-.btn.btn-save[hidden] { display: none; }
 
 .placeholder {
   position: absolute;
