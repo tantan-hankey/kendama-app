@@ -1,13 +1,15 @@
 # 引継書：けん玉 動画比較アプリ（v1）
 
-最終更新：2026-12-04
+最終更新：2026-12-04（v2 着手）
 
 ## 1. いまの状態
 - リポジトリ：`tantan-hankey/kendama-app`（公開）
 - 公開ページ：https://tantan-hankey.github.io/kendama-app/ （GitHub Pages、main ブランチをそのまま公開）
 - **v1 は完成**。CLAUDE.md の「作る順番」1〜7 がすべて完了し、依頼者がスマホ（OPPO A4010P・Chrome）で確認済み
 - 最後に取り込んだもの：PR #12「動画1本だけでも比較画面を使えるようにする」（main に取り込み済み、スマホで動作確認済み）
-- 依頼者は「しばらく v1 で遊んでみる」段階。次の依頼は、v1 の手直しか v2 の相談になる見込み
+- **v2（Flutter のアプリ版）に着手**（2026-12-04）。`v2/` フォルダで作る。v1 は消さずに残す（依頼者の要望）
+  - 決めたこと：Android が先。v1 の比較機能を全部移してから、撮影・切り取り保存・お手本の登録へ。詳しくは CLAUDE.md の「v2（アプリ版）」
+  - いまの段階：v2 の 1. 動作確認版を作り、スマホで確かめてもらうところ
 - 仕様の正本は **CLAUDE.md**。v1 の途中で依頼者が追加・変更した要望も、すべてそこに反映済み
 
 ## 2. 依頼者とのやり方（大事）
@@ -54,6 +56,14 @@
   - 360×740・360×640（縦）、740×360（横）、800×1280（タブレット）でボタンが重ならない
   - コンソールにエラーが出ない
 - ホーム画面アプリの確認は `/kendama-app/` の下に置いて行う：Chrome の「インストールできるか」の診断、オフラインで開けるか、更新が反映されるか
+
+## 6.5 v2 の作業環境（新しい会話で毎回やり直す）
+- クラウドの環境「kendama-app」（dl.google.com への接続を許可したもの）を使う
+- Flutter：`https://storage.googleapis.com/flutter_infra_release/releases/` から stable を `/opt/sdk/flutter` に展開
+- Android SDK：dl.google.com から commandlinetools を取り、`sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"`。`ANDROID_HOME=/opt/sdk/android`
+- 組み立て：`cd v2 && flutter build apk --release --split-per-abi --target-platform android-arm64`（Maven が「混み合っている（429）」を返すことがあるので、そのときは少し待ってやり直す）
+- この環境ではスマホの代わり（エミュレーター）は動かない。動画まわりは実機で確かめてもらう
+- 署名の鍵は会話ごとに変わるので、更新のときは前の版を消してから入れてもらう（記録を持つ段階の前に解決する）
 
 ## 7. これから（依頼者の希望）
 - **v1**：使ってみて気づいた点を直す（依頼待ち）
