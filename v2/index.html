@@ -15,9 +15,13 @@
     <!-- 並び：お手本が先（縦持ち＝上、横持ち＝左）、自分が後（縦持ち＝下、横持ち＝右） -->
     <section class="slot" id="slotB">
       <div class="slot-bar prep-only">
-        <label class="pick">
-          動画を選ぶ（お手本）
+        <label class="pick pick-file">
+          選ぶ（お手本）
           <input type="file" accept="video/*" hidden>
+        </label>
+        <label class="pick pick-camera" hidden>
+          📷 撮影
+          <input type="file" accept="video/*" capture="environment" hidden>
         </label>
         <span class="name">未選択</span>
         <button class="btn btn-mini btn-flip" disabled>⇆ 反転</button>
@@ -27,6 +31,7 @@
         <video playsinline muted preload="auto"></video>
         <p class="placeholder">お手本の動画を選んでください</p>
         <button class="btn btn-reset-view" hidden>元に戻す</button>
+        <button class="btn btn-save prep-only" hidden>💾 撮った動画を保存</button>
       </div>
       <div class="prep prep-only">
         <div class="seek-wrap">
@@ -45,9 +50,13 @@
 
     <section class="slot" id="slotA">
       <div class="slot-bar prep-only">
-        <label class="pick">
-          動画を選ぶ（自分）
+        <label class="pick pick-file">
+          選ぶ（自分）
           <input type="file" accept="video/*" hidden>
+        </label>
+        <label class="pick pick-camera" hidden>
+          📷 撮影
+          <input type="file" accept="video/*" capture="environment" hidden>
         </label>
         <span class="name">未選択</span>
         <button class="btn btn-mini btn-flip" disabled>⇆ 反転</button>
@@ -57,6 +66,7 @@
         <video playsinline muted preload="auto"></video>
         <p class="placeholder">自分の動画を選んでください</p>
         <button class="btn btn-reset-view" hidden>元に戻す</button>
+        <button class="btn btn-save prep-only" hidden>💾 撮った動画を保存</button>
       </div>
       <div class="prep prep-only">
         <div class="seek-wrap">
