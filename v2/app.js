@@ -11,6 +11,8 @@
  * ===================================================================== */
 
 // ---- 調整しやすい定数 ----
+// 撮影ボタンを出すか（スマホだけ。パソコンの Chrome / Edge はカメラを呼び出せない）
+const CAN_CAPTURE = /Android|iPhone|iPad/i.test(navigator.userAgent);
 const FRAME = 1 / 60;            // 1コマの長さ（秒）。ズレ表示の「コマ」の単位と、コマ数が調べられなかったときに使う
 const FPS_CHOICES = [24, 25, 30, 50, 60, 120, 240]; // 調べたコマ数をこの中の一番近い値にそろえる
 const DETECT_FRAMES = 12;        // コマ数を調べるときに数えるコマの数
@@ -114,7 +116,10 @@ function makeSlot(id) {
   const slot = {
     root,
     video: q('video'),
-    input: q('input[type=file]'),
+    input: q('.pick-file input'),
+    cameraLabel: q('.pick-camera'),
+    cameraInput: q('.pick-camera input'),
+    saveBtn: q('.btn-save'),
     nameEl: q('.name'),
     seekEl: q('.seek'),
     timeEl: q('.time'),
@@ -144,10 +149,21 @@ function makeSlot(id) {
     dragging: false,    // シークバーを指で動かしている最中
     shownTime: 0,       // 実際に画面に出ているコマの時刻（分かる場合）
     key: null,          // 設定の記録に使う、この動画の名札（ファイル名＋サイズ＋長さ）
+    recorded: null,     // この欄でいま使っている、撮影した動画（選んだ動画なら null）
+    recordedSaved: false, // 撮影した動画をスマホに保存したか
   };
   const v = slot.video;
 
-  slot.input.addEventListener('change', () => loadFile(slot));
+  slot.input.addEventListener('change', () => loadFile(slot, slot.input, false));
+  slot.cameraInput.addEventListener('change', () => loadFile(slot, slot.cameraInput, true));
+  slot.cameraLabel.hidden = !CAN_CAPTURE;
+  // 撮影した動画を保存しないまま別の動画にしようとしたら、確かめる
+  for (const label of [slot.root.querySelector('.pick-file'), slot.cameraLabel]) {
+    label.addEventListener('click', (e) => {
+      if (hasUnsavedRecording(slot) && !confirm('撮影した動画をまだ保存していません。保存せずに別の動画にしますか？')) e.preventDefault();
+    });
+  }
+  slot.saveBtn.addEventListener('click', () => saveRecording(slot));
   v.addEventListener('ended', () => { if (playing && mode === 'compare') onReachEnd(); });
   v.addEventListener('seeked', () => onSeeked(slot));
   v.addEventListener('timeupdate', () => updatePrepUI(slot));
@@ -383,6 +399,7 @@ if ('ResizeObserver' in window) {
 
 // 反転・音ボタンの表示
 function updateSlotButtons(slot) {
+  slot.saveBtn.hidden = !hasUnsavedRecording(slot);
   slot.flipBtn.disabled = !slot.ready;
   slot.soundBtn.disabled = !slot.ready;
   slot.flipBtn.classList.toggle('on', slot.flip);
@@ -390,10 +407,65 @@ function updateSlotButtons(slot) {
   slot.soundBtn.textContent = slot.muted ? '🔇 音なし' : '🔊 音あり';
 }
 
+// ---- 撮影（スマホのカメラアプリを呼び出して撮る） ----
+// 撮った動画は、カメラアプリによってはスマホに残らない。そのため欄の「💾 保存」で「ダウンロード」フォルダに保存できるようにする。
+// 保存するときの名前を撮影したときに付けておき、あとで保存した動画を選び直しても、設定の記録が戻るようにする。
+// パソコン（Windows など）の Chrome / Edge はカメラを呼び出せず、ファイル選びになるので、ボタンを出さない（CAN_CAPTURE）。
+
+function hasUnsavedRecording(slot) {
+  return !!slot.recorded && !slot.recordedSaved;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+// 撮影した動画に付ける名前：kendama_otehon_20261204_153012.mp4 のように
+function recordingName(slot, file) {
+  const d = new Date();
+  const stamp = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+  const m = /\.([A-Za-z0-9]{1,5})$/.exec(file.name || '');
+  const t = (file.type || '').toLowerCase();
+  const ext = m ? m[1].toLowerCase()
+    : t.includes('webm') ? 'webm' : t.includes('3gpp') ? '3gp' : t.includes('quicktime') ? 'mov' : 'mp4';
+  return 'kendama_' + (slot === B ? 'otehon' : 'jibun') + '_' + stamp + '.' + ext;
+}
+
+function saveRecording(slot) {
+  const f = slot.recorded;
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = f.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  slot.recordedSaved = true;
+  updateSlotButtons(slot);
+  showMessage('「ダウンロード」フォルダに保存しました：' + f.name, 6000);
+}
+
+// 撮影した動画を保存しないまま閉じようとしたら、ブラウザに確かめてもらう
+window.addEventListener('beforeunload', (e) => {
+  if ([A, B].some((s) => s && hasUnsavedRecording(s))) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
 // ---- 動画の読み込み ----
-function loadFile(slot) {
-  const file = slot.input.files && slot.input.files[0];
+function loadFile(slot, input, fromCamera) {
+  let file = input.files && input.files[0];
   if (!file) return;
+  if (fromCamera) {
+    try {
+      file = new File([file], recordingName(slot, file), { type: file.type || 'video/mp4', lastModified: Date.now() });
+    } catch (e) { /* 名前を付け直せなくても、そのまま使う */ }
+  }
+  slot.recorded = fromCamera ? file : null;
+  slot.recordedSaved = false;
   if (playing) pauseBoth();
   if (slot.url) URL.revokeObjectURL(slot.url);
 
@@ -443,7 +515,7 @@ function loadFile(slot) {
   }, { once: true });
 
   // 同じファイルを選び直しても change が起きるように空にしておく
-  slot.input.value = '';
+  input.value = '';
 }
 
 function bothReady() {
