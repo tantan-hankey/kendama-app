@@ -63,6 +63,7 @@
 - Android SDK：dl.google.com から commandlinetools を取り、`sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"`。`ANDROID_HOME=/opt/sdk/android`
 - 組み立て：`cd v2 && flutter build apk --release --split-per-abi --target-platform android-arm64`（Maven が「混み合っている（429）」を返すことがあるので、そのときは少し待ってやり直す）
 - この環境ではスマホの代わり（エミュレーター）は動かない。動画まわりは実機で確かめてもらう
+- スマホへの届け方は CLAUDE.md の「スマホへの届け方」（ブランチに APK を置いてリンクを渡す）
 - 署名の鍵は会話ごとに変わるので、更新のときは前の版を消してから入れてもらう（記録を持つ段階の前に解決する）
 
 ## 7. これから（依頼者の希望）

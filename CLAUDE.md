@@ -128,8 +128,11 @@ v1 では v2・v3 の機能は作らない。v2 では v3 の機能は作らな�
 - アイコンは v1 の `icons/icon-512.png` を縮めて使う（`v2/android/app/src/main/res/mipmap-*/ic_launcher.png`、.gitignore で許可）
 
 ### スマホへの届け方
-- こちらで APK（Android のアプリのファイル）を組み立て、GitHub の「Releases」に「試験版」として載せる
-- 依頼者はスマホの Chrome で Releases のページを開き、APK を入れて確かめる。確かめてから PR を取り込む（順番が v1 と逆）
+- こちらで APK（Android のアプリのファイル）を組み立て、作業用ブランチの `v2/dist/kendama-v2-test<番号>.apk` に置いて push する
+  - 依頼者にはリンク `https://github.com/tantan-hankey/kendama-app/raw/<ブランチ名>/v2/dist/<ファイル名>` を渡す。スマホの Chrome で開けばダウンロードできる
+  - GitHub の Releases に載せる操作は、Claude の作業環境では禁止されている。GitHub に自動で組み立てさせて Releases に載せる方法も、それを回り込む形になるので止められた（2026-12-04）
+  - 会話の中でファイルを直接渡す方法は、依頼者のスマホではダウンロードされなかった
+- 依頼者は APK を入れて確かめる。確かめてから PR を取り込む（順番が v1 と逆）
 - 署名の鍵（同じアプリの更新だと Android に分かってもらうための鍵）は、いまは作業のたびに変わる。そのため更新のときは、前の版を消してから入れ直してもらう。設定や動画の記録を持つ段階になる前に、鍵をずっと同じにする方法を決める
 
 ### v2 の作る順番
