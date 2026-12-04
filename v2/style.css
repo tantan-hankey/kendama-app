@@ -1,0 +1,639 @@
+:root {
+  --bg: #111;
+  --panel: #1d1d1d;
+  --text: #f2f2f2;
+  --muted: #9a9a9a;
+  --btn: #2f2f2f;
+  --btn-active: #444;
+  --accent: #2e7dff;
+  --start: #ff9f1a;
+  --ok: #3ccf6e;
+  --warn: #f5c542;
+  --bad: #ff5a5a;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---- モードによる出し分け ---- */
+body.mode-prep .compare-only,
+body.mode-compare .prep-only { display: none !important; }
+
+/* 動画1本だけで比較：使わない欄と、2本のときだけ意味のあるもの（ズレ表示・重ねる・並び）を隠す */
+body.mode-compare .slot.unused,
+body.mode-compare.solo #debug,
+body.mode-compare.solo .debug-toggles,
+body.mode-compare.solo #btnOverlay,
+body.mode-compare.solo #overlayRow,
+body.mode-compare.solo .btn-layout { display: none !important; }
+
+/* ---- 動画エリア（縦持ち：上下に並べる） ---- */
+#videos {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+}
+
+.slot {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.slot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  background: var(--panel);
+}
+
+.pick {
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+  user-select: none;
+}
+.pick:active { filter: brightness(0.85); }
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screen {
+  position: relative;
+  flex: 1;
+  min-height: 60px;
+  overflow: hidden;       /* 拡大・移動した動画が枠からはみ出さないように */
+  touch-action: none;     /* 指の操作は拡大縮小・移動だけに使う（画面のスクロール等をさせない） */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.screen video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+/* 拡大・移動を元に戻す（右上の隅、拡大・移動しているときだけ表示） */
+.btn.btn-reset-view {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 15px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+/* 動画欄の上のバーの小さなボタン（反転・音） */
+.btn.btn-mini {
+  flex: none;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.btn.btn-mini.on { background: #164a2a; color: var(--ok); }
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+.slot.loaded .placeholder { display: none; }
+/* コマ数を調べている間は動画を見せない（一瞬再生するため） */
+.slot.detecting video { opacity: 0; }
+
+/* ---- 準備モード：動画ごとの操作 ---- */
+.prep {
+  flex: none;
+  padding: 2px 6px 4px;
+  background: var(--panel);
+}
+
+.seek-wrap {
+  position: relative;
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.seek {
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+
+/* 開始点の印（シークバーの上のオレンジの線） */
+.start-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--start);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.prep-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.time {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.start-info {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.start-info.set { color: var(--start); }
+
+/* ---- ボタン ---- */
+.btn {
+  min-width: 64px;
+  height: 56px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--btn);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: bold;
+  touch-action: manipulation;
+  user-select: none;
+}
+.btn:active { background: var(--btn-active); }
+.btn:disabled { opacity: 0.4; }
+
+.btn-step {
+  flex: none;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.btn-start {
+  flex: none;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  background: #4a3410;
+  color: var(--start);
+}
+.btn-start:active { background: #6a4a16; }
+
+.btn-play {
+  flex: 1;
+  max-width: 220px;
+  height: 72px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: var(--accent);
+  font-size: 22px;
+}
+.btn-play:active { filter: brightness(0.85); background: var(--accent); }
+
+.btn-small {
+  height: 34px;
+  min-width: 0;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.btn-small.off { color: var(--muted); }
+
+/* 長押しで文字選択や長押しメニューが出ないように */
+.btn, .seek {
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---- 比較モード ---- */
+.section { padding: 0 2px; }
+
+.section-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#sectionRange { flex: 1; text-align: right; color: var(--start); white-space: nowrap; }
+#loopRange { color: var(--muted); white-space: nowrap; }
+#loopRange.on { color: var(--ok); }
+.debug-toggles { display: flex; gap: 4px; }
+.debug-toggles .btn-tiny { height: 22px; padding: 0 6px; font-size: 11px; }
+.btn-tiny.off { color: var(--muted); }
+
+/* 自作シークバー：上段＝今の位置（●）、下段＝ループ範囲の印（◆） */
+.bar {
+  position: relative;
+  height: 54px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bar-track {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 10px;
+  height: 8px;
+  border-radius: 4px;
+  background: #444;
+}
+.bar-loop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: #6a6a6a;
+}
+.bar.loop-on .bar-loop { background: var(--ok); }
+.bar-head {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--accent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.bar-handles {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 22px;
+  height: 32px;
+}
+.bar-mark {
+  position: absolute;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  line-height: 32px;
+  text-align: center;
+  font-size: 22px;
+  color: #ddd;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.bar.loop-on .bar-mark { color: var(--ok); }
+.bar-mark.active { transform: translateX(-50%) scale(1.3); }
+
+.row-tools .speed { min-width: 60px; font-size: 22px; }
+.btn-speed {
+  flex: none;
+  min-width: 0;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+}
+
+.btn-tiny {
+  height: 26px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.row-tools { gap: 6px; }
+.btn-tool {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.btn-end { background: #4a3410; color: var(--start); }
+.btn-end:active { background: #6a4a16; }
+.btn-tool.on { background: #164a2a; color: var(--ok); }
+
+.btn-frame {
+  flex: none;
+  min-width: 0;
+  width: 84px;
+  height: 64px;
+  padding: 0 4px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+/* ---- 画面下の操作 ---- */
+footer {
+  flex: none;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel);
+}
+
+#prepControls .btn-play { height: 56px; }
+
+/* 「ホーム画面に追加」ボタン（出せるときだけ） */
+.install-row { display: flex; justify-content: center; }
+.btn.btn-install { height: 30px; margin: 0 0 6px; padding: 0 14px; font-size: 13px; background: #163a6e; color: var(--text); }
+.btn.btn-install[hidden] { display: none; }
+
+.guide {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.speed {
+  min-width: 80px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ズレ表示（比較モードの操作エリアの一番上） ---- */
+.debug {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 12px;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid #333;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.debug.hidden { display: none; }
+.debug b { color: var(--text); font-weight: normal; }
+#controls .debug { font-size: 11px; line-height: 1.4; }
+#dbgDrift { font-size: 14px; font-weight: bold; }
+#controls .btn-play { height: 64px; }
+#controls .row { margin: 3px 0; }
+#dbgDrift.ok { color: var(--ok); }
+#dbgDrift.warn { color: var(--warn); }
+#dbgDrift.bad { color: var(--bad); }
+
+/* ---- 重ねて表示（比較画面だけ）：自分の上にお手本を透かして重ねる ---- */
+body.mode-compare.overlay #videos { position: relative; }
+body.mode-compare.overlay .slot {
+  position: absolute;
+  inset: 4px;
+}
+body.mode-compare.overlay #slotB { z-index: 2; background: transparent; }
+body.mode-compare.overlay #slotB .screen video {
+  background: transparent;
+  opacity: var(--overlay-opacity, 0.5);
+}
+body.mode-compare.overlay #slotA .btn-reset-view { display: none; }
+
+.overlay-row { gap: 8px; }
+.overlay-row[hidden] { display: none; }
+.overlay-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.overlay-slider {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+.overlay-value {
+  min-width: 38px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.btn.btn-move {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.btn.btn-move.on { background: #164a2a; color: var(--ok); }
+
+/* ---- 並び方の切り替えボタン（縦向きのときだけ表示） ---- */
+.btn.btn-layout {
+  flex: none;
+  min-width: 0;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.btn.btn-tool.btn-layout { width: 46px; height: 44px; font-size: 11px; }
+.btn.btn-layout.on { background: #164a2a; color: var(--ok); }
+@media (orientation: landscape) {
+  .portrait-only { display: none !important; }
+}
+
+/* ---- 縦向きのまま左右に並べる（並び：左右）。1本の幅が半分になるので準備画面を詰め直す ---- */
+@media (orientation: portrait) {
+  body.layout-lr #videos { flex-direction: row; }
+  body.layout-lr .slot-bar { flex-wrap: wrap; gap: 4px; padding: 4px; }
+  body.layout-lr .pick { flex: 1 1 100%; text-align: center; padding: 7px 4px; font-size: 12px; }
+  body.layout-lr .name { display: none; }
+  body.layout-lr .btn.btn-mini { flex: 1 1 0; height: 30px; padding: 0 2px; font-size: 11px; }
+  body.layout-lr .prep { padding: 2px 4px 4px; }
+  body.layout-lr .prep-row { flex-wrap: wrap; gap: 4px; }
+  body.layout-lr .step-back { order: 1; }
+  body.layout-lr .step-fwd { order: 2; }
+  body.layout-lr .time { order: 3; }
+  body.layout-lr .set-start { order: 4; }
+  /* 1行目：◀1コマ・1コマ▶、2行目：秒数・ここを開始点に（それぞれ半分ずつの幅） */
+  body.layout-lr .btn-step { flex: 1 1 calc(50% - 2px); height: 40px; padding: 0 2px; font-size: 13px; }
+  body.layout-lr .time { flex: 1 1 calc(50% - 2px); font-size: 13px; }
+  body.layout-lr .btn-start { flex: 1 1 calc(50% - 2px); height: 40px; }
+  body.layout-lr .start-info { font-size: 11px; }
+  body.layout-lr .btn.btn-reset-view { height: 26px; padding: 0 8px; font-size: 11px; }
+}
+
+/* ---- 大きい画面（タブレットなど）：画面下の操作を中央にまとめる ---- */
+#controls > .debug,
+#controls > .section,
+#controls > .row,
+#prepControls > .row,
+#prepControls > .guide {
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ---- 高さの低い縦持ちスマホ：操作を少し詰める ---- */
+@media (orientation: portrait) and (max-height: 700px) {
+  #controls .debug { line-height: 1.25; }
+  .bar { height: 46px; }
+  .bar-handles { top: 20px; height: 26px; }
+  .bar-mark { height: 26px; line-height: 26px; font-size: 20px; }
+  .section-info { min-height: 20px; }
+  .btn-tool, .btn-speed { height: 38px; }
+  .btn-frame { height: 54px; }
+  #controls .btn-play { height: 54px; }
+  .prep { padding-bottom: 2px; }
+  .start-info { margin-top: 0; }
+  .btn-step, .btn-start { height: 40px; }
+}
+
+.message {
+  flex: none;
+  margin: 0;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--warn);
+  background: var(--panel);
+}
+.message:empty { display: none; }
+
+/* ---- 横持ち：左右に並べる。比較画面は動画が左、操作が右の列 ---- */
+@media (orientation: landscape) {
+  #videos { flex-direction: row; }
+  .slot-bar { padding: 2px 6px; }
+  .pick { padding: 5px 10px; }
+  .seek-wrap, .seek-wrap .seek { height: 24px; }
+  .btn-step, .btn-start { height: 36px; }
+  .start-info { display: none; }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 16px;
+    padding-top: 2px;
+    padding-bottom: calc(4px + env(safe-area-inset-bottom));
+  }
+  footer .row { margin: 2px 0; }
+  #prepControls .btn-play { height: 40px; min-width: 160px; }
+  .guide { margin: 0; }
+
+  /* 比較モード：動画は左、操作は右の列にまとめる */
+  body.mode-compare { flex-direction: row; }
+  body.mode-compare #videos { flex: 1; min-width: 0; }
+  #controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: clamp(320px, 30vw, 380px);
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  #controls > .debug, #controls > .section, #controls > .row { max-width: none; margin-left: 0; margin-right: 0; }
+  #controls .row { margin: 3px 0; }
+  #controls .overlay-slider { height: 26px; }
+  #controls .btn-move { height: 26px; }
+  #controls .btn { height: 44px; }
+  #controls .btn-tiny { height: 20px; }
+  #controls .btn-tool { height: 36px; font-size: 11px; }
+  #controls .btn-speed { height: 36px; width: 40px; }
+  #controls .btn-frame { height: 48px; width: 76px; }
+  #controls .btn-play { height: 48px; }
+  #controls .speed { font-size: 18px; min-width: 48px; }
+  #controls .debug { line-height: 1.3; }
+  .bar { height: 48px; }
+  .bar-handles { top: 20px; height: 28px; }
+  .bar-mark { height: 28px; line-height: 28px; }
+  .message {
+    position: fixed;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    border-radius: 6px;
+  }
+}
