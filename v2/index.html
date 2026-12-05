@@ -156,6 +156,44 @@
     </div>
   </footer>
 
+  <!-- 切り取りの画面：動画を撮る・選ぶと、欄に読み込む前に出る -->
+  <section id="trim" class="trim" hidden>
+    <div class="trim-head">
+      <span id="trimTitle" class="trim-title">切り取り</span>
+      <span class="trim-hint">使う部分の始めと終わりを決めて「切り取って保存」</span>
+    </div>
+    <div class="trim-screen">
+      <video id="trimVideo" playsinline muted preload="auto"></video>
+    </div>
+    <div class="trim-body">
+      <div class="trim-seek-wrap">
+        <div id="trimRangeBar" class="trim-range-bar"></div>
+        <input id="trimSeek" class="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="再生位置">
+      </div>
+      <div class="trim-row">
+        <button id="trimBack" class="btn btn-step">◀ 1コマ</button>
+        <span id="trimTime" class="time">—</span>
+        <button id="trimFwd" class="btn btn-step">1コマ ▶</button>
+        <button id="trimPlay" class="btn btn-step trim-play">▶ 範囲</button>
+      </div>
+      <div class="trim-row">
+        <button id="trimSetIn" class="btn btn-start">ここを<br>始めに</button>
+        <span id="trimRangeText" class="trim-range-text">—</span>
+        <button id="trimSetOut" class="btn btn-start">ここを<br>終わりに</button>
+      </div>
+      <div class="trim-row trim-actions">
+        <button id="trimCancel" class="btn btn-tool">やめる</button>
+        <button id="trimWhole" class="btn btn-tool">切り取らず<br>に使う</button>
+        <button id="trimSave" class="btn btn-play trim-save">✂ 切り取って保存</button>
+      </div>
+      <div id="trimBusy" class="trim-busy" hidden>
+        <span id="trimBusyText">切り取り中…</span>
+        <button id="trimAbort" class="btn btn-tool">中止</button>
+      </div>
+    </div>
+  </section>
+
   <script src="app.js"></script>
+  <script src="trim.js"></script>
 </body>
 </html>
