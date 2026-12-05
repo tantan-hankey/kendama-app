@@ -26,6 +26,7 @@ const trimPlayBtn = $('trimPlay');
 const trimSaveBtn = $('trimSave');
 const trimBusyEl = $('trimBusy');
 const trimBusyText = $('trimBusyText');
+const trimFlipBtn = $('trimFlip');
 
 const trim = {
   slot: null,        // 読み込む先の欄
@@ -42,6 +43,7 @@ const trim = {
   seeking: false,
   pendingSeek: null,
   loadId: 0,
+  flip: false,        // 左右反転（見え方だけ。欄に読み込むときにその欄の「⇆ 反転」にする）
 };
 
 function trimFrame() {
@@ -66,6 +68,7 @@ function openTrim(slot, file) {
   trim.playing = false;
   trim.pendingSeek = null;
   trim.seeking = false;
+  setTrimFlip(false);
   if (trim.url) URL.revokeObjectURL(trim.url);
   trim.url = URL.createObjectURL(file);
   $('trimTitle').textContent = '切り取り（' + (slot === B ? 'お手本' : '自分') + '）';
@@ -83,11 +86,24 @@ function openTrim(slot, file) {
     if (loadId !== trim.loadId) return;
     trim.ready = true;
     trim.outT = trimDuration();
+    // 前にもこの動画を使っていたら、そのときの左右反転から始める
+    try {
+      const rec = store.videos[findVideoKey(file, trimDuration())];
+      setTrimFlip(!!(rec && rec.flip === true));
+    } catch (e) { /* 記録が読めなければ反転なし */ }
     trimVideo.currentTime = 0;
     updateTrimUI();
   }, { once: true });
   // 部品は時間がかかることがあるので、画面を開いたときに先に読み込み始めておく
   loadMediabunny().catch(() => { /* 押したときにもう一度試す */ });
+}
+
+function setTrimFlip(on) {
+  trim.flip = on;
+  trimVideo.classList.toggle('flipped', on);
+  trimFlipBtn.classList.toggle('on', on);
+  trimFlipBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  updateTrimUI();
 }
 
 function closeTrim() {
@@ -209,8 +225,15 @@ function updateTrimUI() {
   trimSeek.disabled = !ready || busy;
   $('trimWhole').disabled = !ready || busy;
   trimDest.disabled = busy;
+  trimFlipBtn.disabled = busy;
   $('trimCancel').disabled = busy;
-  trimSaveBtn.disabled = !ready || busy || !trimChanged();
+  trimSaveBtn.disabled = !ready || busy || !(trimChanged() || trim.flip);
+  // 反転 ON なら、反転した動画を作る（切り取らなくても押せる）
+  const saveLabel = trim.flip ? (trimChanged() ? '✂ 切り取って<br>反転して保存' : '⇆ 反転して保存') : '✂ 切り取って保存';
+  if (trimSaveBtn.dataset.label !== saveLabel) {
+    trimSaveBtn.dataset.label = saveLabel;
+    trimSaveBtn.innerHTML = saveLabel;
+  }
   trimPlayBtn.textContent = trim.playing ? '■ 止める' : '▶ 再生';
   if (!ready) {
     trimRangeText.textContent = '—';
@@ -255,7 +278,8 @@ function trimFileName(slot) {
 }
 
 // 切り取りの準備。動画が使えないときは null
-async function makeTrimConversion(mb, copy) {
+// flip：左右反転した動画を作る（必ず作り直す。向きの情報も映像に焼き込んで、どのアプリで見ても反転して見えるようにする）
+async function makeTrimConversion(mb, copy, flip) {
   const input = new mb.Input({ source: new mb.BlobSource(trim.file), formats: mb.ALL_FORMATS });
   const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
   const conv = await mb.Conversion.init({
@@ -263,6 +287,7 @@ async function makeTrimConversion(mb, copy) {
     output,
     trim: { start: trim.inT, end: trim.outT },
     copy,
+    video: flip ? { flip: true, forceTranscode: true, allowRotationMetadata: false, allowTransformationMetadata: false } : undefined,
     showWarnings: false,
   });
   const hasVideo = conv.utilizedTracks.some((t) => t.isVideoTrack());
@@ -320,30 +345,38 @@ async function currentTrimDest() {
 }
 
 async function runTrim() {
-  if (!trimChanged() || trim.busy) return;
+  if (!(trimChanged() || trim.flip) || trim.busy) return;
   if (trim.outT - trim.inT < trimFrame() * TRIM_MIN_FRAMES / 2) return; // 範囲が空
   stopTrimPlay();
   const slot = trim.slot;
   const loadId = trim.loadId;
+  const flip = trim.flip;
+  const doing = flip ? (trimChanged() ? '切り取って反転中… ' : '反転中… ') : '切り取り中… ';
   setTrimBusy(true, '準備中…');
   let job = null;
   let approx = false;
   try {
     const mb = await loadMediabunny();
-    // 1) 画質そのまま写すか、必要なら部品が作り直す（始めの位置はぴったり）
-    job = await makeTrimConversion(mb, { boundaryTolerance: TRIM_COPY_TOLERANCE, shiftTolerance: TRIM_COPY_TOLERANCE });
-    // 2) 作り直せない機種：少し前の区切りから、画質そのまま写す
-    if (!job) {
-      job = await makeTrimConversion(mb, { mode: 'forced' });
-      approx = true;
+    if (flip) {
+      // 反転：部品が作り直す（作り直せない機種ではできない）
+      job = await makeTrimConversion(mb, { boundaryTolerance: TRIM_COPY_TOLERANCE, shiftTolerance: TRIM_COPY_TOLERANCE }, true);
+      if (!job) throw new Error('この機種では反転した動画を作れませんでした。「⇆ 反転」を OFF にすると切り取れます');
+    } else {
+      // 1) 画質そのまま写すか、必要なら部品が作り直す（始めの位置はぴったり）
+      job = await makeTrimConversion(mb, { boundaryTolerance: TRIM_COPY_TOLERANCE, shiftTolerance: TRIM_COPY_TOLERANCE });
+      // 2) 作り直せない機種：少し前の区切りから、画質そのまま写す
+      if (!job) {
+        job = await makeTrimConversion(mb, { mode: 'forced' });
+        approx = true;
+      }
     }
     if (!job) throw new Error('この動画は切り取れませんでした');
     if (loadId !== trim.loadId) return;
     trim.conv = job.conv;
     job.conv.onProgress = (p) => {
-      if (loadId === trim.loadId) trimBusyText.textContent = '切り取り中… ' + Math.round(p * 100) + '%';
+      if (loadId === trim.loadId) trimBusyText.textContent = doing + Math.round(p * 100) + '%';
     };
-    trimBusyText.textContent = '切り取り中… 0%';
+    trimBusyText.textContent = doing + '0%';
     await job.conv.execute();
     trim.conv = null;
     if (loadId !== trim.loadId) return;
@@ -355,7 +388,7 @@ async function runTrim() {
     let msg;
     if (dest) {
       trimBusyText.textContent = 'ライブラリにしまっています…';
-      await libAddVideo(kind, dest.id, out, trim.outT - trim.inT);
+      await libAddVideo(kind, dest.id, out, trim.outT - trim.inT, false); // 動画そのものが反転済み
       if (loadId !== trim.loadId) return;
       msg = 'ライブラリの「' + dest.name + '」にしまいました';
       if (libPrefs.backup) {
@@ -364,10 +397,10 @@ async function runTrim() {
       }
     } else {
       saveToDownloads(out);
-      msg = '切り取った動画を「ダウンロード」フォルダに保存しました：' + name;
+      msg = (flip ? '反転した' : '切り取った') + '動画を「ダウンロード」フォルダに保存しました：' + name;
     }
     closeTrim();
-    loadFile(slot, out);
+    loadFile(slot, out, { flip: false }); // 動画そのものが反転済みなので、見え方の反転はしない
     if (approx) msg += '（この機種では、始めが少し前からになりました）';
     if (job.lostAudio) msg += '（音は入れられませんでした）';
     showMessage(msg, 8000);
@@ -376,7 +409,7 @@ async function runTrim() {
     if (loadId !== trim.loadId) return;
     setTrimBusy(false);
     if (e && e.name === 'ConversionCanceledError') return;
-    showMessage('切り取れませんでした。「切り取らずに使う」で読み込めます。（' + ((e && e.message) || e) + '）', 8000);
+    showMessage((flip ? '作れませんでした' : '切り取れませんでした') + '。「切り取らずに使う」で読み込めます。（' + ((e && e.message) || e) + '）', 10000);
   }
 }
 
@@ -396,6 +429,7 @@ setupHold($('trimBack'), () => trimStep(-1));
 setupHold($('trimFwd'), () => trimStep(+1));
 trimPlayBtn.addEventListener('click', toggleTrimPlay);
 $('trimSetIn').addEventListener('click', setTrimIn);
+trimFlipBtn.addEventListener('click', () => setTrimFlip(!trim.flip));
 $('trimSetOut').addEventListener('click', setTrimOut);
 trimSaveBtn.addEventListener('click', runTrim);
 $('trimWhole').addEventListener('click', async () => {
@@ -403,6 +437,7 @@ $('trimWhole').addEventListener('click', async () => {
   stopTrimPlay();
   const slot = trim.slot;
   const file = trim.file;
+  const flip = trim.flip;
   const kind = libKindOf(slot);
   const dest = await currentTrimDest();
   rememberDest(kind, dest && dest.id);
@@ -411,7 +446,7 @@ $('trimWhole').addEventListener('click', async () => {
     const loadId = trim.loadId;
     setTrimBusy(true, 'ライブラリにしまっています…');
     try {
-      await libAddVideo(kind, dest.id, file, trimDuration());
+      await libAddVideo(kind, dest.id, file, trimDuration(), flip);
     } catch (e) {
       if (loadId !== trim.loadId) return;
       setTrimBusy(false);
@@ -422,7 +457,7 @@ $('trimWhole').addEventListener('click', async () => {
     showMessage('ライブラリの「' + dest.name + '」にしまいました', 5000);
   }
   closeTrim();
-  loadFile(slot, file);
+  loadFile(slot, file, { flip });
 });
 $('trimCancel').addEventListener('click', () => {
   if (trim.busy) return;
