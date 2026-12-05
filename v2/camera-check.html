@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>カメラの確認（けん玉比較2）</title>
+  <style>
+    body { margin: 0; padding: 12px; background: #111; color: #eee; font-family: system-ui, sans-serif; font-size: 15px; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { margin: 6px 0; line-height: 1.5; }
+    button { font-size: 17px; font-weight: bold; padding: 12px 16px; margin: 6px 6px 6px 0; border: none; border-radius: 10px; background: #2f7de1; color: #fff; }
+    button:disabled { opacity: 0.4; }
+    video { width: 100%; max-height: 40vh; background: #000; border-radius: 6px; }
+    pre { white-space: pre-wrap; word-break: break-all; background: #222; padding: 8px; border-radius: 6px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>カメラの確認</h1>
+  <p>このスマホのカメラを、ブラウザから 60コマで使えるかを調べます。カメラの映像はこの画面に映すだけで、保存も送信もしません。</p>
+  <p>「確認を始める」を押し、カメラの使用を「許可」してください。全部で20秒ほどかかります。終わったら「結果をコピー」を押して、Claude との会話に貼り付けてください。</p>
+  <button id="go">確認を始める</button>
+  <button id="copy" disabled>結果をコピー</button>
+  <video id="v" playsinline muted></video>
+  <pre id="out"></pre>
+  <script>
+  'use strict';
+  const out = document.getElementById('out');
+  const video = document.getElementById('v');
+  const lines = [];
+  function log(s) { lines.push(s); out.textContent = lines.join('\n'); }
+
+  // 映っているコマ数を数える（約3秒）
+  function measureFps(ms) {
+    return new Promise((resolve) => {
+      if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) { resolve(null); return; }
+      let first = null, last = null, count = 0;
+      const t0 = performance.now();
+      const cb = (now, meta) => {
+        if (first === null) first = meta.mediaTime; else count++;
+        last = meta.mediaTime;
+        if (performance.now() - t0 < ms) video.requestVideoFrameCallback(cb);
+        else resolve(last > first ? count / (last - first) : null);
+      };
+      video.requestVideoFrameCallback(cb);
+    });
+  }
+
+  async function tryCamera(label, constraints) {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
+    } catch (e) {
+      log(`■ ${label}：使えません（${e.name}）`);
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    try {
+      video.srcObject = stream;
+      await video.play();
+      await new Promise((r) => setTimeout(r, 800));
+      const st = track.getSettings ? track.getSettings() : {};
+      const cap = track.getCapabilities ? track.getCapabilities() : {};
+      const fr = cap.frameRate ? `${Math.round(cap.frameRate.min || 0)}〜${Math.round(cap.frameRate.max || 0)}` : '不明';
+      const measured = await measureFps(3000);
+      log(`■ ${label}\n  カメラ：${track.label || '名前なし'}\n  出せるコマ数：${fr}　指定後：${st.frameRate ? Math.round(st.frameRate) : '不明'}\n  大きさ：${st.width}×${st.height}\n  実際に数えたコマ数：${measured ? measured.toFixed(1) : '数えられません'}`);
+    } finally {
+      stream.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+    }
+  }
+
+  document.getElementById('go').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    lines.length = 0;
+    log('機種情報：' + navigator.userAgent);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      log('このブラウザではカメラを使えません');
+      return;
+    }
+    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    log('録画できる形式：' + (window.MediaRecorder ? types.filter((t) => MediaRecorder.isTypeSupported(t)).join(', ') || 'なし' : '録画できません'));
+    await tryCamera('後ろ 1280×720 60コマ希望', { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } });
+    await tryCamera('後ろ 1920×1080 60コマ希望', { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } });
+    await tryCamera('前 1280×720 60コマ希望', { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } });
+    // 後ろのカメラが複数ある機種もあるので、全部試す
+    try {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      log(`カメラの数：${cams.length}`);
+      for (const c of cams) {
+        await tryCamera(`カメラ「${c.label || c.deviceId.slice(0, 6)}」60コマ希望`, { deviceId: { exact: c.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } });
+      }
+    } catch (err) {
+      log('カメラの一覧を読めませんでした');
+    }
+    log('— 終わり —');
+    document.getElementById('copy').disabled = false;
+    e.target.disabled = false;
+  });
+
+  document.getElementById('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(out.textContent);
+      alert('コピーしました。Claude との会話に貼り付けてください');
+    } catch (e) {
+      alert('コピーできませんでした。結果の文字を長押しして選んでコピーしてください');
+    }
+  });
+  </script>
+</body>
+</html>
