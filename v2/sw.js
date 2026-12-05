@@ -8,13 +8,14 @@
  * ===================================================================== */
 
 // v2 の控えの名前は「kv2-」で始める。v1 の sw.js は「kendama-」で始まる控えを消すので、それと重ならないように
-const CACHE = 'kv2-app-2';   // 控えの名前。部品の並びを変えたら番号を上げる
+const CACHE = 'kv2-app-3';   // 控えの名前。部品の並びを変えたら番号を上げる
 const FILES = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './trim.js',
+  './library.js',
   './vendor/mediabunny.min.mjs',
   './manifest.webmanifest',
   './icons/icon-192.png',

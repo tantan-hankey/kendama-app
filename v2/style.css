@@ -726,3 +726,150 @@ body.trimming { overflow: hidden; }
   .trim-row .time, .trim-range-text { font-size: 12px; }
   .trim-actions .trim-save { font-size: 15px; white-space: normal; line-height: 1.2; }
 }
+
+/* ---- 切り取りの画面の「しまう先」（v2 ライブラリ） ---- */
+.trim-dest label { flex: none; font-size: 13px; line-height: 1.2; }
+.trim-dest label small { color: var(--muted); font-size: 11px; }
+.trim-dest select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--btn);
+  border: 1px solid #555;
+  border-radius: 8px;
+}
+@media (orientation: landscape) {
+  .trim-dest select { height: 38px; font-size: 14px; }
+}
+
+/* ---- 準備画面の「📚 ライブラリ」ボタン ---- */
+.btn.btn-library {
+  flex: none;
+  min-width: 0;
+  width: 72px;
+  height: 56px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  background: #3a2e5c;
+}
+@media (orientation: landscape) {
+  .btn.btn-library { height: 40px; width: auto; padding: 0 10px; }
+  .btn.btn-library br { display: none; }
+}
+
+/* ---- ライブラリの画面 ---- */
+.lib {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.lib[hidden] { display: none; }
+body.lib-open { overflow: hidden; }
+.lib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--panel);
+}
+.lib-title { font-weight: bold; font-size: 17px; }
+.btn.lib-close { flex: none; height: 40px; padding: 0 14px; }
+.lib-tabs { display: flex; gap: 6px; padding: 6px 10px; background: var(--panel); }
+.btn.lib-tab { flex: 1; height: 44px; font-size: 16px; color: var(--muted); }
+.btn.lib-tab.on { background: var(--accent); color: #fff; }
+.lib-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lib-list > * { flex: none; width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
+.lib-heading { margin: 4px 0; font-weight: bold; font-size: 15px; }
+.lib-empty { margin: 8px 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.lib-cat-head { display: flex; align-items: center; gap: 10px; }
+.lib-cat-head .lib-heading { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.lib-back { flex: none; height: 40px; padding: 0 10px; font-size: 14px; }
+.lib-row { display: flex; gap: 6px; align-items: stretch; }
+.lib-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.lib-row-main:active { background: var(--btn-active); }
+.lib-row-name { min-width: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-row-sub { flex: none; font-size: 13px; color: var(--muted); }
+.lib-vid { justify-content: flex-start; padding: 6px 8px; }
+.lib-thumb {
+  flex: none;
+  width: 80px;
+  height: 45px;
+  border-radius: 5px;
+  background: #000 center / cover no-repeat;
+}
+.lib-vid-texts { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lib-vid-texts .lib-row-sub { font-size: 12px; }
+.btn.lib-more { flex: none; min-width: 0; width: 48px; height: auto; padding: 0; font-size: 20px; }
+.lib-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #262626;
+}
+.lib-menu .btn { flex: 1 1 auto; min-width: 0; height: 42px; padding: 0 10px; font-size: 14px; }
+.lib-menu .lib-danger { color: var(--bad); }
+.lib-move {
+  flex: 1 1 100%;
+  height: 42px;
+  padding: 0 8px;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--btn);
+  border: 1px solid #555;
+  border-radius: 8px;
+}
+.btn.lib-add { height: 50px; font-size: 16px; background: #164a2a; color: var(--ok); }
+.lib-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  background: var(--panel);
+}
+.btn.lib-backup { height: auto; min-height: 30px; padding: 4px 10px; white-space: normal; text-align: left; line-height: 1.3; }
+.btn.lib-backup.on { color: var(--ok); }
+.lib-usage { font-size: 12px; color: var(--muted); }
+/* 横持ち：上の帯を細くして一覧を広く */
+@media (orientation: landscape) and (max-height: 500px) {
+  .lib-head { padding: 3px 10px; }
+  .btn.lib-close { height: 34px; }
+  .lib-tabs { padding: 3px 10px; }
+  .btn.lib-tab { height: 36px; }
+  .lib-foot { padding: 3px 10px; }
+}
