@@ -151,8 +151,8 @@ function makeSlot(id) {
   };
   const v = slot.video;
 
-  slot.input.addEventListener('change', () => loadFile(slot, slot.input));
-  slot.cameraInput.addEventListener('change', () => loadFile(slot, slot.cameraInput));
+  slot.input.addEventListener('change', () => onPicked(slot, slot.input));
+  slot.cameraInput.addEventListener('change', () => onPicked(slot, slot.cameraInput));
   slot.cameraLabel.hidden = !CAN_CAPTURE;
   v.addEventListener('ended', () => { if (playing && mode === 'compare') onReachEnd(); });
   v.addEventListener('seeked', () => onSeeked(slot));
@@ -401,8 +401,17 @@ function updateSlotButtons(slot) {
 // パソコン（Windows など）の Chrome / Edge はカメラを呼び出せず、ファイル選びになるので、ボタンを出さない（CAN_CAPTURE）。
 
 // ---- 動画の読み込み ----
-function loadFile(slot, input) {
+// 撮った・選んだ動画は、欄に読み込む前に切り取りの画面（trim.js）を出す
+function onPicked(slot, input) {
   const file = input.files && input.files[0];
+  // 同じファイルを選び直しても change が起きるように空にしておく
+  input.value = '';
+  if (!file) return;
+  if (playing) pauseBoth();
+  openTrim(slot, file);
+}
+
+function loadFile(slot, file) {
   if (!file) return;
   if (playing) pauseBoth();
   if (slot.url) URL.revokeObjectURL(slot.url);
@@ -452,8 +461,6 @@ function loadFile(slot, input) {
     updateButtons();
   }, { once: true });
 
-  // 同じファイルを選び直しても change が起きるように空にしておく
-  input.value = '';
 }
 
 function bothReady() {
