@@ -75,6 +75,7 @@ function openTrim(slot, file) {
   trimTime.textContent = '読み込み中…';
   updateTrimUI();
   trimVideo.src = trim.url;
+  fillTrimDest(libKindOf(slot), takePendingDest(libKindOf(slot)));
   trimVideo.addEventListener('loadeddata', async () => {
     if (loadId !== trim.loadId) return;
     trimTime.textContent = 'コマ数を確認中…';
@@ -179,7 +180,8 @@ function setTrimIn() {
   if (!trim.ready || trim.busy) return;
   stopTrimPlay();
   const f = trimFrame();
-  trim.inT = Math.max(0, trimFrameIndex() * f);
+  // 最後のコマで押しても、少なくとも TRIM_MIN_FRAMES コマは残す
+  trim.inT = Math.max(0, Math.min(trimFrameIndex() * f, trimDuration() - f * TRIM_MIN_FRAMES));
   if (trim.outT - trim.inT < f * TRIM_MIN_FRAMES) trim.outT = trimDuration(); // 終わりより後なら、終わりを最後に戻す
   updateTrimUI();
 }
@@ -206,6 +208,7 @@ function updateTrimUI() {
   for (const id of ['trimBack', 'trimFwd', 'trimSetIn', 'trimSetOut', 'trimPlay']) $(id).disabled = !ready || busy;
   trimSeek.disabled = !ready || busy;
   $('trimWhole').disabled = !ready || busy;
+  trimDest.disabled = busy;
   $('trimCancel').disabled = busy;
   trimSaveBtn.disabled = !ready || busy || !trimChanged();
   trimPlayBtn.textContent = trim.playing ? '■ 止める' : '▶ 再生';
@@ -269,8 +272,56 @@ async function makeTrimConversion(mb, copy) {
   return { conv, output, hasAudio, lostAudio };
 }
 
+// ---- しまう先（ライブラリ。library.js） ----
+const trimDest = $('trimDest');
+let trimDestPrev = '';
+
+async function fillTrimDest(kind, preset) {
+  const loadId = trim.loadId;
+  let cats = [];
+  try {
+    cats = await libCats(kind);
+  } catch (e) { /* ライブラリが使えないときは「しまわない」だけ */ }
+  if (loadId !== trim.loadId) return;
+  trimDest.textContent = '';
+  trimDest.appendChild(new Option('しまわない', ''));
+  for (const c of cats) trimDest.appendChild(new Option('📁 ' + c.name, c.id));
+  trimDest.appendChild(new Option('＋ 新しいカテゴリを作る…', '__new'));
+  // 「＋ 動画を追加」で選んだカテゴリ、なければ前回のしまう先
+  const want = preset || libPrefs.lastDest[kind] || '';
+  trimDest.value = cats.some((c) => c.id === want) ? want : '';
+  trimDestPrev = trimDest.value;
+  $('trimDestKind').textContent = LIB_KIND_LABEL[kind] + 'の';
+}
+
+trimDest.addEventListener('change', async () => {
+  if (trimDest.value !== '__new') { trimDestPrev = trimDest.value; return; }
+  const kind = libKindOf(trim.slot);
+  const name = askName(LIB_KIND_LABEL[kind] + 'の新しいカテゴリの名前（技の系統など）');
+  if (!name) { trimDest.value = trimDestPrev; return; }
+  try {
+    const cat = await libAddCat(kind, name);
+    await fillTrimDest(kind, cat.id);
+  } catch (e) {
+    trimDest.value = trimDestPrev;
+    libError(e);
+  }
+});
+
+// 選んでいるしまう先のカテゴリ（しまわないなら null）
+async function currentTrimDest() {
+  const id = trimDest.value;
+  if (!id || id === '__new') return null;
+  try {
+    return await libGetCat(id);
+  } catch (e) {
+    return null;
+  }
+}
+
 async function runTrim() {
   if (!trimChanged() || trim.busy) return;
+  if (trim.outT - trim.inT < trimFrame() * TRIM_MIN_FRAMES / 2) return; // 範囲が空
   stopTrimPlay();
   const slot = trim.slot;
   const loadId = trim.loadId;
@@ -296,12 +347,27 @@ async function runTrim() {
     await job.conv.execute();
     trim.conv = null;
     if (loadId !== trim.loadId) return;
-    const name = trimFileName(slot);
+    const kind = libKindOf(slot);
+    const dest = await currentTrimDest();
+    rememberDest(kind, dest && dest.id);
+    const name = dest ? libFileName(kind, dest.name) : trimFileName(slot);
     const out = new File([job.output.target.buffer], name, { type: 'video/mp4', lastModified: Date.now() });
-    saveToDownloads(out);
+    let msg;
+    if (dest) {
+      trimBusyText.textContent = 'ライブラリにしまっています…';
+      await libAddVideo(kind, dest.id, out, trim.outT - trim.inT);
+      if (loadId !== trim.loadId) return;
+      msg = 'ライブラリの「' + dest.name + '」にしまいました';
+      if (libPrefs.backup) {
+        saveToDownloads(out);
+        msg += '。控えを「ダウンロード」にも保存しました：' + name;
+      }
+    } else {
+      saveToDownloads(out);
+      msg = '切り取った動画を「ダウンロード」フォルダに保存しました：' + name;
+    }
     closeTrim();
     loadFile(slot, out);
-    let msg = '切り取った動画を「ダウンロード」フォルダに保存しました：' + name;
     if (approx) msg += '（この機種では、始めが少し前からになりました）';
     if (job.lostAudio) msg += '（音は入れられませんでした）';
     showMessage(msg, 8000);
@@ -332,10 +398,29 @@ trimPlayBtn.addEventListener('click', toggleTrimPlay);
 $('trimSetIn').addEventListener('click', setTrimIn);
 $('trimSetOut').addEventListener('click', setTrimOut);
 trimSaveBtn.addEventListener('click', runTrim);
-$('trimWhole').addEventListener('click', () => {
+$('trimWhole').addEventListener('click', async () => {
   if (!trim.ready || trim.busy) return;
+  stopTrimPlay();
   const slot = trim.slot;
   const file = trim.file;
+  const kind = libKindOf(slot);
+  const dest = await currentTrimDest();
+  rememberDest(kind, dest && dest.id);
+  if (dest) {
+    // 元の動画はスマホに残っているので、控えは保存しない
+    const loadId = trim.loadId;
+    setTrimBusy(true, 'ライブラリにしまっています…');
+    try {
+      await libAddVideo(kind, dest.id, file, trimDuration());
+    } catch (e) {
+      if (loadId !== trim.loadId) return;
+      setTrimBusy(false);
+      libError(e);
+      return;
+    }
+    if (loadId !== trim.loadId) return;
+    showMessage('ライブラリの「' + dest.name + '」にしまいました', 5000);
+  }
   closeTrim();
   loadFile(slot, file);
 });

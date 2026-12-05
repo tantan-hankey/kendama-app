@@ -90,6 +90,7 @@
     <p id="prepGuide" class="guide">2本の動画を選び、それぞれ技の始まりで「ここを開始点に」を押してください</p>
     <div class="row">
       <button class="btn btn-layout portrait-only" aria-label="2本の並べ方を切り替える">並び<br>上下</button>
+      <button id="btnLibrary" class="btn btn-library">📚<br>ライブラリ</button>
       <button id="btnToCompare" class="btn btn-play" disabled>比較へ進む ▶</button>
     </div>
   </footer>
@@ -181,6 +182,10 @@
         <span id="trimRangeText" class="trim-range-text">—</span>
         <button id="trimSetOut" class="btn btn-start">ここを<br>終わりに</button>
       </div>
+      <div class="trim-row trim-dest">
+        <label for="trimDest"><small id="trimDestKind"></small><br>しまう先</label>
+        <select id="trimDest"><option value="">しまわない</option></select>
+      </div>
       <div class="trim-row trim-actions">
         <button id="trimCancel" class="btn btn-tool">やめる</button>
         <button id="trimWhole" class="btn btn-tool">切り取らず<br>に使う</button>
@@ -193,7 +198,25 @@
     </div>
   </section>
 
+  <!-- ライブラリの画面：しまった動画をカテゴリごとに出す -->
+  <section id="lib" class="lib" hidden>
+    <div class="lib-head">
+      <span class="lib-title">📚 ライブラリ</span>
+      <button id="libClose" class="btn btn-tool lib-close">✕ 閉じる</button>
+    </div>
+    <div class="lib-tabs">
+      <button class="btn lib-tab" data-kind="otehon">お手本</button>
+      <button class="btn lib-tab" data-kind="jibun">自分</button>
+    </div>
+    <div id="libList" class="lib-list"></div>
+    <div class="lib-foot">
+      <button id="libBackup" class="btn btn-tiny lib-backup"></button>
+      <span id="libUsage" class="lib-usage"></span>
+    </div>
+  </section>
+
   <script src="app.js"></script>
   <script src="trim.js"></script>
+  <script src="library.js"></script>
 </body>
 </html>
