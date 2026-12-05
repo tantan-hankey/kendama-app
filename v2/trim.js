@@ -208,7 +208,7 @@ function updateTrimUI() {
   $('trimWhole').disabled = !ready || busy;
   $('trimCancel').disabled = busy;
   trimSaveBtn.disabled = !ready || busy || !trimChanged();
-  trimPlayBtn.textContent = trim.playing ? '■ 止める' : '▶ 範囲';
+  trimPlayBtn.textContent = trim.playing ? '■ 止める' : '▶ 再生';
   if (!ready) {
     trimRangeText.textContent = '—';
     trimRangeBar.style.left = '0%';
