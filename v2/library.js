@@ -147,10 +147,10 @@ async function libDeleteCat(id) {
   });
 }
 
-async function libAddVideo(kind, catId, file, duration) {
+async function libAddVideo(kind, catId, file, duration, flip) {
   const now = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
-  const thumb = await makeThumb(file).catch(() => null);
+  const thumb = await makeThumb(file, flip).catch(() => null);
   const vid = {
     id: libNewId(),
     kind,
@@ -160,6 +160,7 @@ async function libAddVideo(kind, catId, file, duration) {
     type: file.type || 'video/mp4',
     size: file.size,
     duration: duration || 0,
+    flip: flip === true,  // しまったときの左右反転（見え方だけ。この動画の記録がないときに使う）
     created: now.getTime(),
     thumb,
   };
@@ -196,7 +197,7 @@ async function libGetFile(vid) {
 }
 
 // 一覧に出す小さな絵（動画の最初の方の1コマ）
-function makeThumb(file) {
+function makeThumb(file, flip) {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
     const url = URL.createObjectURL(file);
@@ -224,7 +225,9 @@ function makeThumb(file) {
         const c = document.createElement('canvas');
         c.width = w;
         c.height = h;
-        c.getContext('2d').drawImage(v, 0, 0, w, h);
+        const g = c.getContext('2d');
+        if (flip) { g.translate(w, 0); g.scale(-1, 1); }
+        g.drawImage(v, 0, 0, w, h);
         c.toBlob((b) => finish(b), 'image/jpeg', 0.7);
       } catch (e) {
         finish(null, e);
@@ -469,7 +472,7 @@ async function useLibVideo(v) {
     const file = await libGetFile(v);
     const slot = libSlotOf(v.kind);
     closeLibrary();
-    loadFile(slot, file);
+    loadFile(slot, file, { flipIfNew: v.flip === true });
     showMessage('ライブラリから読み込みました：' + v.name, 4000);
   } catch (e) {
     libError(e);

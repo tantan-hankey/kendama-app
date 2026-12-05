@@ -26,6 +26,7 @@ const trimPlayBtn = $('trimPlay');
 const trimSaveBtn = $('trimSave');
 const trimBusyEl = $('trimBusy');
 const trimBusyText = $('trimBusyText');
+const trimFlipBtn = $('trimFlip');
 
 const trim = {
   slot: null,        // 読み込む先の欄
@@ -42,6 +43,7 @@ const trim = {
   seeking: false,
   pendingSeek: null,
   loadId: 0,
+  flip: false,        // 左右反転（見え方だけ。欄に読み込むときにその欄の「⇆ 反転」にする）
 };
 
 function trimFrame() {
@@ -66,6 +68,7 @@ function openTrim(slot, file) {
   trim.playing = false;
   trim.pendingSeek = null;
   trim.seeking = false;
+  setTrimFlip(false);
   if (trim.url) URL.revokeObjectURL(trim.url);
   trim.url = URL.createObjectURL(file);
   $('trimTitle').textContent = '切り取り（' + (slot === B ? 'お手本' : '自分') + '）';
@@ -83,11 +86,23 @@ function openTrim(slot, file) {
     if (loadId !== trim.loadId) return;
     trim.ready = true;
     trim.outT = trimDuration();
+    // 前にもこの動画を使っていたら、そのときの左右反転から始める
+    try {
+      const rec = store.videos[findVideoKey(file, trimDuration())];
+      setTrimFlip(!!(rec && rec.flip === true));
+    } catch (e) { /* 記録が読めなければ反転なし */ }
     trimVideo.currentTime = 0;
     updateTrimUI();
   }, { once: true });
   // 部品は時間がかかることがあるので、画面を開いたときに先に読み込み始めておく
   loadMediabunny().catch(() => { /* 押したときにもう一度試す */ });
+}
+
+function setTrimFlip(on) {
+  trim.flip = on;
+  trimVideo.classList.toggle('flipped', on);
+  trimFlipBtn.classList.toggle('on', on);
+  trimFlipBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 
 function closeTrim() {
@@ -209,6 +224,7 @@ function updateTrimUI() {
   trimSeek.disabled = !ready || busy;
   $('trimWhole').disabled = !ready || busy;
   trimDest.disabled = busy;
+  trimFlipBtn.disabled = busy;
   $('trimCancel').disabled = busy;
   trimSaveBtn.disabled = !ready || busy || !trimChanged();
   trimPlayBtn.textContent = trim.playing ? '■ 止める' : '▶ 再生';
@@ -348,6 +364,7 @@ async function runTrim() {
     trim.conv = null;
     if (loadId !== trim.loadId) return;
     const kind = libKindOf(slot);
+    const flip = trim.flip;
     const dest = await currentTrimDest();
     rememberDest(kind, dest && dest.id);
     const name = dest ? libFileName(kind, dest.name) : trimFileName(slot);
@@ -355,7 +372,7 @@ async function runTrim() {
     let msg;
     if (dest) {
       trimBusyText.textContent = 'ライブラリにしまっています…';
-      await libAddVideo(kind, dest.id, out, trim.outT - trim.inT);
+      await libAddVideo(kind, dest.id, out, trim.outT - trim.inT, flip);
       if (loadId !== trim.loadId) return;
       msg = 'ライブラリの「' + dest.name + '」にしまいました';
       if (libPrefs.backup) {
@@ -367,7 +384,7 @@ async function runTrim() {
       msg = '切り取った動画を「ダウンロード」フォルダに保存しました：' + name;
     }
     closeTrim();
-    loadFile(slot, out);
+    loadFile(slot, out, { flip });
     if (approx) msg += '（この機種では、始めが少し前からになりました）';
     if (job.lostAudio) msg += '（音は入れられませんでした）';
     showMessage(msg, 8000);
@@ -396,6 +413,7 @@ setupHold($('trimBack'), () => trimStep(-1));
 setupHold($('trimFwd'), () => trimStep(+1));
 trimPlayBtn.addEventListener('click', toggleTrimPlay);
 $('trimSetIn').addEventListener('click', setTrimIn);
+trimFlipBtn.addEventListener('click', () => setTrimFlip(!trim.flip));
 $('trimSetOut').addEventListener('click', setTrimOut);
 trimSaveBtn.addEventListener('click', runTrim);
 $('trimWhole').addEventListener('click', async () => {
@@ -403,6 +421,7 @@ $('trimWhole').addEventListener('click', async () => {
   stopTrimPlay();
   const slot = trim.slot;
   const file = trim.file;
+  const flip = trim.flip;
   const kind = libKindOf(slot);
   const dest = await currentTrimDest();
   rememberDest(kind, dest && dest.id);
@@ -411,7 +430,7 @@ $('trimWhole').addEventListener('click', async () => {
     const loadId = trim.loadId;
     setTrimBusy(true, 'ライブラリにしまっています…');
     try {
-      await libAddVideo(kind, dest.id, file, trimDuration());
+      await libAddVideo(kind, dest.id, file, trimDuration(), flip);
     } catch (e) {
       if (loadId !== trim.loadId) return;
       setTrimBusy(false);
@@ -422,7 +441,7 @@ $('trimWhole').addEventListener('click', async () => {
     showMessage('ライブラリの「' + dest.name + '」にしまいました', 5000);
   }
   closeTrim();
-  loadFile(slot, file);
+  loadFile(slot, file, { flip });
 });
 $('trimCancel').addEventListener('click', () => {
   if (trim.busy) return;

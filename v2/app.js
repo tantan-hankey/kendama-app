@@ -411,8 +411,11 @@ function onPicked(slot, input) {
   openTrim(slot, file);
 }
 
-function loadFile(slot, file) {
+// opts.flip：切り取りの画面で決めた左右反転（記録より優先）
+// opts.flipIfNew：この動画の記録がないときに使う左右反転（ライブラリにしまったときの設定）
+function loadFile(slot, file, opts) {
   if (!file) return;
+  opts = opts || {};
   if (playing) pauseBoth();
   if (slot.url) URL.revokeObjectURL(slot.url);
 
@@ -455,7 +458,13 @@ function loadFile(slot, file) {
     slot.video.playbackRate = speed / 10;
     resetStats();
     // 同じ動画（ファイル名＋サイズ＋長さ）を前にも使っていたら、そのときの設定に戻す
-    restoreSettings(slot, findVideoKey(file, slot.video.duration));
+    const hadRecord = restoreSettings(slot, findVideoKey(file, slot.video.duration));
+    const flip = typeof opts.flip === 'boolean' ? opts.flip
+      : (!hadRecord && typeof opts.flipIfNew === 'boolean' ? opts.flipIfNew : null);
+    if (flip !== null && flip !== slot.flip) {
+      slot.flip = flip;
+      applyView(slot);
+    }
     updatePrepUI(slot);
     updateSlotButtons(slot);
     updateButtons();
@@ -1357,6 +1366,7 @@ function restoreSettings(slot, key) {
     applySharedSettings(rec);
   }
   if (restored) showMessage('前回の設定に戻しました', RESTORE_MESSAGE_MS);
+  return !!(rec && typeof rec === 'object');
 }
 
 // 1本だけで比較へ進んだとき、始まり等がまだ初期値なら、その動画の「1本用」の記録から戻す
