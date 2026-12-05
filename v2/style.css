@@ -699,7 +699,7 @@ body.trimming { overflow: hidden; }
 .trim-range-text { flex: 1; text-align: center; font-size: 14px; color: var(--start); white-space: nowrap; }
 .btn.trim-play { min-width: 84px; }
 .trim-actions .btn-tool { flex: none; min-width: 0; height: 56px; padding: 0 10px; font-size: 14px; line-height: 1.2; }
-.trim-actions .trim-save { flex: 1; height: 56px; font-size: 18px; }
+.trim-actions .trim-save { flex: 1; height: 56px; font-size: 18px; line-height: 1.2; }
 .trim-busy {
   position: absolute;
   inset: 0;
